@@ -129,12 +129,16 @@ function renderStats() {
     ? `<span>${t.wins} won</span><span>${t.games - t.wins} lost</span><span>${t.games} games</span>`
     : '<span>No team games yet</span>';
 
-  // Form strip: newest on the right, a win stands tall.
+  // Form: one W/L chip per game, newest on the right.
   $('form').innerHTML = [...recent].reverse().map((g, i) => {
     const res = g.placement != null ? `#${g.placement}` : g.win ? 'Victory' : 'Defeat';
     const tip = `${res}, ${queueName(g.queue)}, ${day(g.start)}, ${g.kills}/${g.deaths}/${g.assists}`;
-    return `<li tabindex="0" class="${g.win ? 'win' : 'loss'}" style="--i:${i};--h:${g.win ? 100 : 38}%" data-tip="${esc(tip)}" aria-label="${esc(tip)}"></li>`;
+    return `<li tabindex="0" class="${g.win ? 'win' : 'loss'}" style="--i:${i}" data-tip="${esc(tip)}" aria-label="${esc(tip)}">${g.win ? 'W' : 'L'}</li>`;
   }).join('');
+  const run = recent.findIndex((g) => g.win !== recent[0]?.win);
+  const n = run === -1 ? recent.length : run;
+  $('streak').className = `streak ${recent[0]?.win ? 'is-win' : 'is-loss'}`;
+  $('streak').textContent = !recent.length ? '' : n < 2 ? (recent[0].win ? 'Won the last game' : 'Lost the last game') : `${recent[0].win ? 'Won' : 'Lost'} the last ${n}`;
 
   const figs = [
     ['Team KDA', t.games ? (t.kills + t.assists) / Math.max(t.deaths, 1) : null, (v) => fix(v, 2)],
