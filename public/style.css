@@ -4,6 +4,7 @@
 /* Hallmark · pre-emit critique: P4 H4 E4 S4 R3 V4 · weakest: R, the owner asked for gradients and motion the theme keeps still; kept them to surfaces, meters and state changes, never a glow or a loop */
 /* Hallmark · reworded "Players", "Share of team", "Win rate together", "Recent games" from section heads to tab labels, and "Dawgs" from the h1 to the wordmark · the sections fold into one tabbed panel so the page fits a screen */
 /* Hallmark · dismissed F25 · the first column (the player) is pinned with position: sticky, so the row stays named while the table scrolls */
+/* Hallmark · by request: the owner's dog drawing behind the name and kajgm.com beneath it · matches the cards.kajgm.com mark the owner pointed to; kajgm.com stays lowercase and untracked (Floor 9) */
 /* Hallmark · by request: Rubik in place of Midnight's thin expanded Mona Sans, and rounded controls and panels in place of its square cut · the owner found the face too thin and the buttons too square */
 /* Hallmark · by request: gradients on surfaces and meters, and motion on state changes (mode switch, tab switch, counts), over Midnight's stillness · the owner asked for a less static page with smooth transitions */
 @import url("./tokens.css");
@@ -13,6 +14,7 @@
   --container: 1200px;
   /* Rubik over Midnight's Mona Sans: sturdier strokes, rounder corners. */
   --font-display: "Rubik", ui-sans-serif, system-ui, sans-serif;
+  --font-wordmark: "Alfa Slab One", Georgia, serif;
   --display-weight: 600; --display-stretch: 100%; --tracking-display: -0.01em;
   --radius-card: 16px; --radius-pill: 999px; --radius-control: 10px; --radius-chip: 7px;
   --gutter: 32px;
@@ -32,8 +34,17 @@ main { padding-block: var(--space-lg) var(--space-2xl); display: grid; gap: var(
 /* Top bar */
 .bar { position: sticky; top: 0; z-index: var(--z-sticky-nav); background: color-mix(in oklab, var(--color-paper) 94%, transparent); border-bottom: var(--rule-hair) solid transparent; transition: border-color var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out); }
 .bar.is-scrolled { border-color: var(--color-rule); box-shadow: var(--shadow-bar); }
-.bar__in { display: flex; align-items: center; gap: var(--space-lg); min-height: 64px; }
-.wordmark { font-family: var(--font-display); font-weight: var(--display-weight); font-stretch: var(--display-stretch); font-size: var(--text-xl); letter-spacing: var(--tracking-display); text-decoration: none; color: var(--color-ink); }
+.bar__in { display: flex; align-items: center; gap: var(--space-lg); min-height: 68px; }
+/* The mark: the dog faint behind the left end of the name, kajgm.com beneath, as on cards.kajgm.com. */
+.wordmark { position: relative; isolation: isolate; flex: none; display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--space-2xs); margin-left: var(--space-lg); color: var(--color-ink); text-decoration: none; }
+.wordmark__dog {
+  position: absolute; z-index: -1; left: calc(-1 * var(--space-lg)); top: 50%; height: 64px; aspect-ratio: 1; transform: translateY(-54%);
+  background: var(--color-ink); opacity: 0.28; -webkit-mask: url("/dog.svg") center / contain no-repeat; mask: url("/dog.svg") center / contain no-repeat;
+  transition: opacity var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out);
+}
+.wordmark:hover .wordmark__dog { opacity: 0.4; transform: translateY(-54%) rotate(-4deg); }
+.wordmark b { font-family: var(--font-wordmark); font-weight: 400; font-size: 28px; line-height: 1; text-transform: uppercase; letter-spacing: 0.01em; text-shadow: 0.05em 0.05em 0 var(--color-accent-2); }
+.wordmark small { font-size: 11px; font-weight: 600; line-height: 1; color: var(--color-muted); padding-left: 1px; }
 .seg { display: flex; gap: var(--space-3xs); overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; }
 .seg button {
   flex: none; display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 36px; padding: 0 var(--space-sm);
