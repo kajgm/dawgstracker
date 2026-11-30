@@ -83,7 +83,7 @@ const sum = (ps: Participant[], f: (p: Participant) => number) => ps.reduce((n, 
 
 /**
  * Returns the match's teams made up only of listed players (puuid -> player name),
- * or null when there are none. A team is a side (teamId), or the duo in Arena.
+ * or null when there are none. A team is a side (teamId), or a team in Arena (playerSubteamId), whatever its size.
  */
 export function extract(match: Match, players: Map<string, string>): Extracted | null {
   const { info } = match;
@@ -106,8 +106,8 @@ export function extract(match: Match, players: Map<string, string>): Extracted |
     const placement = arena ? (members[0].placement ?? null) : null;
     teams.push({
       team,
-      // Arena: a top-4 finish counts as a win, like the in-game result screen.
-      win: Number(arena ? placement !== null && placement <= 4 : members[0].win),
+      // Arena: finishing in the top half of the teams counts as a win, however many teams the match had.
+      win: Number(arena ? placement !== null && placement <= groups.size / 2 : members[0].win),
       placement,
       kills: sum(members, (p) => p.kills),
       deaths: sum(members, (p) => p.deaths),

@@ -7,7 +7,7 @@ A game counts only when every player on our team is in the player list. Solo que
 | Mode | Team |
 |---|---|
 | Summoner's Rift (flex, normals, Swiftplay, Clash, ...), ARAM, rotating modes | the 5-player side |
-| Arena | the 2-player duo (top 4 counts as a win; average placement shown) |
+| Arena | each 3-player team (a finish in the top half of the teams counts as a win; average placement shown) |
 
 Customs (queue 0) and remakes are skipped.
 

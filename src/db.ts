@@ -14,7 +14,7 @@ const SCHEMA = `
     start    INTEGER NOT NULL,   -- epoch ms
     duration INTEGER NOT NULL    -- seconds
   );
-  -- One row per all-listed team in a match (Arena can have several duos).
+  -- One row per all-listed team in a match (Arena can have several teams of ours).
   CREATE TABLE IF NOT EXISTS teams (
     match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
     team     TEXT NOT NULL,

@@ -51,11 +51,15 @@ test('remakes and customs do not count', () => {
   assert.equal(extract(custom, us), null);
 });
 
-test('arena counts each all-listed duo, top 4 is a win', () => {
-  const duo = (a: string, b: string, sub: number, placement: number) =>
-    [a, b].map((x) => p(x, 0, { playerSubteamId: sub, placement }));
-  const ex = extract(match([...duo('a', 'b', 1, 2), ...duo('c', 'x1', 2, 1), ...duo('d', 'e', 3, 6)], 1700, 30), us)!;
-  assert.deepEqual(ex.teams.map((t) => [t.team, t.win, t.placement, t.towers]), [['s1', 1, 2, null], ['s3', 0, 6, null]]);
+test('arena counts each all-listed team of three, top half of the teams is a win', () => {
+  const trio = (ids: string[], sub: number, placement: number) => ids.map((x) => p(x, 0, { playerSubteamId: sub, placement }));
+  // Six teams of three: places 1 to 3 win, 4 to 6 lose.
+  const ex = extract(match([
+    ...trio(['a', 'b', 'c'], 1, 3), ...trio(['x1', 'x11', 'x12'], 2, 1), ...trio(['d', 'e', 'f'], 3, 4),
+    ...trio(['x2', 'x3', 'x4'], 4, 2), ...trio(['x5', 'x6', 'x7'], 5, 5), ...trio(['x8', 'x9', 'x10'], 6, 6),
+  ], 1700, 30), us)!;
+  assert.deepEqual(ex.teams.map((t) => [t.team, t.win, t.placement, t.towers]), [['s1', 1, 3, null], ['s3', 0, 4, null]]);
+  assert.equal(ex.rows.filter((r) => r.team === 's1').length, 3);
 });
 
 test('an older schema is dropped and rebuilt', () => {
