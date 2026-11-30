@@ -16,16 +16,17 @@ Customs (queue 0) and remakes are skipped.
 - No dependencies. Node 26 runs `src/*.ts` directly; `node:sqlite` stores the data in `$DATA_DIR/dawgs.db`; `public/` is a static page.
 - Every `SYNC_MINUTES` the server looks up each player's PUUID, lists their match IDs since the last pass (the first pass goes back as far as Riot keeps history), and fetches only the matches at least two listed players share. Each fetched match is recorded in `seen`, so no match is downloaded twice.
 - Calls are spaced 1.25 s apart to stay under a personal key's 100 requests / 2 minutes. The first backfill can take a while (about 50 matches a minute); the page shows progress.
-- Changing `PLAYERS` wipes the data and backfills again, because the list decides which games count.
+- Changing the player list wipes the data and backfills again, because the list decides which games count.
 - The database is only a copy of Riot data: when the schema changes (`SCHEMA_VERSION` in `src/db.ts`) it is dropped and re-synced, never migrated.
-- Stats are stored under the Riot ID as written in `PLAYERS`. If someone changes their Riot ID, update the list (this triggers a full re-sync).
+- Stats are stored under the Riot ID as written in the list. If someone changes their Riot ID, update the list (this triggers a full re-sync).
 
 ## Configuration
 
 | Env | Default | |
 |---|---|---|
 | `RIOT_API_KEY` | (none) | Riot developer portal key. Without it the site serves what it has and does not sync. |
-| `PLAYERS` | (none) | Comma-separated Riot IDs, e.g. `Name One#NA1,Name Two#NA1` |
+| `PLAYERS` | (none) | Comma-separated Riot IDs, e.g. `Name One#NA1,Name Two#NA1`. Only seeds the list: once the admin page saves one, that wins. |
+| `ADMIN_TOKEN` | (none) | Key for the admin page at `/admin`. Unset: the admin page is off. |
 | `RIOT_ROUTE` | `americas` | Match-v5 region for the players' server: `americas`, `europe`, `asia`, `sea` |
 | `SYNC_MINUTES` | `15` | Time between syncs |
 | `DATA_DIR` | `./data` | SQLite location |
@@ -39,9 +40,14 @@ npm run dev             # http://localhost:3000
 npm test
 ```
 
+## Admin
+
+`/admin` changes the player list and starts a sync without waiting for the next one. It asks for `ADMIN_TOKEN` and keeps it in that browser tab only. The list it saves is stored in the database (`settings` table) and outlives restarts and schema rebuilds.
+
 ## Endpoints
 
 - `GET /api/stats?queue=<queueId>`: team averages, per-player stats and share of team totals (damage, damage taken, gold, CS, kills, objective and tower damage, wards, vision), win rate of every pair of players, recent games and per-queue counts; omit `queue` for all modes.
+- `GET /api/admin/players`, `PUT /api/admin/players` (`{"players": ["Name#TAG", ...]}`), `POST /api/admin/sync`: need `Authorization: Bearer $ADMIN_TOKEN`.
 - `GET /healthz`, `GET /version.json`.
 
 ## Release

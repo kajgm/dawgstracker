@@ -2,6 +2,8 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Extracted } from './extract.ts';
 
 const SCHEMA = `
+  -- Owner settings (the player list); never dropped with the synced data.
+  CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   -- Every match looked at, so it is never fetched twice. qualifies = 0: no all-listed team.
   CREATE TABLE IF NOT EXISTS seen (match_id TEXT PRIMARY KEY, qualifies INTEGER NOT NULL);
@@ -63,6 +65,17 @@ export function getState(db: Db, key: string): string | undefined {
 
 export function setState(db: Db, key: string, value: string) {
   db.prepare('INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+}
+
+/** The admin page's list, or the PLAYERS seed until it has saved one. */
+export function getPlayers(db: Db, seed: string[]): string[] {
+  const row = db.prepare("SELECT value FROM settings WHERE key = 'players'").get() as { value: string } | undefined;
+  return row ? (JSON.parse(row.value) as string[]) : seed;
+}
+
+export function setPlayers(db: Db, players: string[]) {
+  db.prepare("INSERT INTO settings (key, value) VALUES ('players', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .run(JSON.stringify(players));
 }
 
 export function isSeen(db: Db, matchId: string): boolean {

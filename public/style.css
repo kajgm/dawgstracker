@@ -184,6 +184,34 @@ td .meter > span { animation: fill var(--dur-long) var(--ease-out) both; animati
 .btn:active { background: var(--color-rule); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
+.btn--primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-ink); }
+.btn--primary:hover { background: var(--color-ink-2); border-color: var(--color-ink-2); }
+.btn--primary:active { background: var(--color-accent-2); border-color: var(--color-accent-2); }
+.btn--link { margin-left: auto; display: inline-flex; align-items: center; text-decoration: none; }
+.btn[aria-busy='true'] { cursor: progress; }
+
+/* Admin */
+.admin { max-width: 720px; }
+.admin__title { font-size: var(--text-2xl); font-weight: 600; }
+.admin__tools { display: grid; gap: var(--space-lg); }
+.admin__card { padding: var(--space-lg); display: grid; gap: var(--space-xs); }
+.admin__card label, .admin__label { font-family: var(--font-body); font-size: var(--text-md); font-weight: 600; letter-spacing: 0; }
+.admin__card .note { margin: 0 0 var(--space-xs); }
+.row { display: flex; gap: var(--space-sm); flex-wrap: wrap; align-items: center; }
+.admin input, .admin textarea {
+  font: inherit; color: var(--color-ink); background: var(--color-paper); border: var(--rule-hair) solid var(--color-muted);
+  border-radius: var(--radius-control); transition: border-color var(--dur-short) var(--ease-out);
+}
+.admin input { flex: 1; min-width: 0; min-height: 36px; padding: 0 var(--space-sm); }
+.admin textarea { width: 100%; padding: var(--space-sm); line-height: 1.6; resize: vertical; font-variant-numeric: tabular-nums; }
+.admin input:hover, .admin textarea:hover { border-color: var(--color-ink-2); }
+.admin input:disabled, .admin textarea:disabled { opacity: 0.5; cursor: not-allowed; }
+.admin [aria-invalid='true'] { border-color: var(--color-error); }
+.msg { min-height: 1.4em; font-size: var(--text-sm); color: var(--color-muted); }
+.msg--ok { color: var(--color-success); }
+.msg--error { color: var(--color-error); }
+#sync-line { font-size: var(--text-sm); }
+
 /* Fetching for a new mode: the old numbers stay, dimmed, until the new ones arrive. */
 main > section { transition: opacity var(--dur-short) var(--ease-out); }
 body.is-loading:not(.is-booting) main > section { opacity: 0.55; }

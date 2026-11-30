@@ -6,8 +6,8 @@ export interface SyncConfig {
   key: string;
   /** Match-v5 routing value for the players' server: americas, europe, asia or sea. */
   route: string;
-  /** Riot IDs, e.g. "Name#NA1". */
-  players: string[];
+  /** Riot IDs, e.g. "Name#NA1"; read every pass, since the admin page can change them. */
+  players: () => string[];
 }
 
 export const status = {
@@ -27,20 +27,24 @@ const DAY_S = 86_400;
 export async function syncOnce(db: Db, cfg: SyncConfig) {
   status.running = true;
   status.done = status.total = 0;
+  const players = cfg.players();
   try {
-    if (resetIfPlayersChanged(db, cfg.players)) console.log('player list changed: starting a full backfill');
+    if (players.length < 2) throw new Error('Not syncing: add at least two players.');
+    if (resetIfPlayersChanged(db, players)) console.log('player list changed: starting a full backfill');
     const passStart = Math.floor(Date.now() / 1000);
     const since = Number(getState(db, 'cursor') ?? 0);
 
     // PUUIDs differ per API key, so they are looked up every pass and never stored.
     const names = new Map<string, string>();
-    for (const id of cfg.players) {
+    for (const id of players) {
       const [game, tag] = id.split('#');
       const acc = await riot<{ puuid: string }>(
         cfg.route,
         `/riot/account/v1/accounts/by-riot-id/${encodeURIComponent(game)}/${encodeURIComponent(tag)}`,
         cfg.key,
-      );
+      ).catch((err) => {
+        throw err instanceof RiotError && err.status === 404 ? new Error(`Riot ID not found: ${id}`) : err;
+      });
       names.set(acc.puuid, id);
     }
 
@@ -82,12 +86,19 @@ export async function syncOnce(db: Db, cfg: SyncConfig) {
   }
 }
 
+/** Runs a pass now and every `minutes`; a request during a pass runs one more after it. */
 export function startSync(db: Db, cfg: SyncConfig, minutes: number) {
   status.lastSync = getState(db, 'lastSync');
+  let again = false;
   const run = async () => {
-    await syncOnce(db, cfg);
-    if (status.lastSync) setState(db, 'lastSync', status.lastSync);
+    if (status.running) return void (again = true);
+    do {
+      again = false;
+      await syncOnce(db, cfg);
+      if (status.lastSync) setState(db, 'lastSync', status.lastSync);
+    } while (again);
   };
   run();
-  return setInterval(() => !status.running && run(), minutes * 60_000);
+  const timer = setInterval(() => !status.running && run(), minutes * 60_000);
+  return { timer, syncNow: run };
 }

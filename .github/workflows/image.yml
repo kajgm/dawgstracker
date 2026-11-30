@@ -81,6 +81,8 @@ jobs:
           curl -fsS http://localhost:3000/version.json
           curl -fsS http://localhost:3000/api/stats | grep -q "\"games\":0"
           curl -fsS http://localhost:3000/ | grep -q "<title>Dawgs"
+          curl -fsS http://localhost:3000/admin | grep -q "<title>Dawgs Admin"
+          test "$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/api/admin/players)" = 403
           docker logs app
 
       - name: Container logs on failure

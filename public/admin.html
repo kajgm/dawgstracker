@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dawgs Admin</title>
+    <meta name="description" content="Change who Dawgs tracks and start a refresh." />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="/icon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="bar" id="bar">
+      <div class="container bar__in">
+        <a class="wordmark" href="/" aria-label="dawgs.kajgm.com, home">
+          <span class="wordmark__dog" aria-hidden="true"></span>
+          <b>Dawgs</b>
+          <small>kajgm.com</small>
+        </a>
+        <a class="btn btn--link" href="/">Back to stats</a>
+      </div>
+    </header>
+
+    <main class="container admin">
+      <h1 class="admin__title">Admin</h1>
+      <noscript><p class="state">The admin page needs JavaScript.</p></noscript>
+
+      <form id="unlock" class="panel admin__card">
+        <label for="key">Admin key</label>
+        <p class="note">The ADMIN_TOKEN from the server. Kept in this tab only.</p>
+        <div class="row">
+          <input id="key" name="key" type="password" autocomplete="current-password" required />
+          <button class="btn btn--primary" type="submit">Open admin</button>
+        </div>
+        <p id="unlock-msg" class="msg" role="status"></p>
+      </form>
+
+      <div id="tools" class="admin__tools" hidden>
+        <form id="players-form" class="panel admin__card">
+          <label for="players">Players</label>
+          <p class="note">One Riot ID per line, as Name#TAG. Saving a changed list clears the stats and downloads every team game again.</p>
+          <textarea id="players" name="players" rows="8" spellcheck="false" autocomplete="off" required></textarea>
+          <div class="row">
+            <button id="save" class="btn btn--primary" type="submit">Save players</button>
+          </div>
+          <p id="players-msg" class="msg" role="status"></p>
+        </form>
+
+        <section class="panel admin__card" aria-labelledby="sync-title">
+          <h2 id="sync-title" class="admin__label">Refresh</h2>
+          <p class="note">Checks Riot for new games now instead of waiting for the next scheduled sync.</p>
+          <p id="sync-line"></p>
+          <span class="meter" id="sync-bar" hidden><span></span></span>
+          <div class="row">
+            <button id="refresh" class="btn btn--primary" type="button">Refresh now</button>
+            <button id="lock" class="btn" type="button">Lock</button>
+          </div>
+          <p id="sync-msg" class="msg" role="status"></p>
+        </section>
+      </div>
+    </main>
+    <script src="/admin.js"></script>
+  </body>
+</html>
