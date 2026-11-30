@@ -1,0 +1,151 @@
+// Pure: decides whether a match counts and pulls out the numbers we keep.
+
+export interface Participant {
+  puuid: string;
+  teamId: number;
+  playerSubteamId?: number;
+  placement?: number;
+  win: boolean;
+  championName: string;
+  kills: number;
+  deaths: number;
+  assists: number;
+  totalDamageDealtToChampions: number;
+  goldEarned: number;
+  totalMinionsKilled: number;
+  neutralMinionsKilled: number;
+  visionScore: number;
+  totalDamageTaken: number;
+  damageDealtToObjectives: number;
+  damageDealtToTurrets: number;
+  wardsPlaced: number;
+  wardsKilled: number;
+  visionWardsBoughtInGame: number;
+  gameEndedInEarlySurrender?: boolean;
+}
+
+export interface Match {
+  metadata: { matchId: string };
+  info: {
+    queueId: number;
+    mapId: number;
+    gameStartTimestamp: number;
+    gameDuration: number; // seconds
+    participants: Participant[];
+    teams: { teamId: number; objectives?: Record<string, { kills: number }> }[];
+  };
+}
+
+export interface TeamRow {
+  team: string;
+  win: number;
+  placement: number | null;
+  kills: number;
+  deaths: number;
+  assists: number;
+  damage: number;
+  gold: number;
+  towers: number | null;
+  dragons: number | null;
+  barons: number | null;
+}
+
+export interface StatRow {
+  player: string;
+  team: string;
+  champion: string;
+  kills: number;
+  deaths: number;
+  assists: number;
+  damage: number;
+  gold: number;
+  cs: number;
+  vision: number;
+  taken: number;
+  objDamage: number;
+  towerDamage: number;
+  wardsPlaced: number;
+  wardsKilled: number;
+  controlWards: number;
+}
+
+export interface Extracted {
+  queueId: number;
+  mapId: number;
+  start: number;
+  duration: number;
+  teams: TeamRow[];
+  rows: StatRow[];
+}
+
+const ARENA_MAP = 30;
+const sum = (ps: Participant[], f: (p: Participant) => number) => ps.reduce((n, p) => n + f(p), 0);
+
+/**
+ * Returns the match's teams made up only of listed players (puuid -> player name),
+ * or null when there are none. A team is a side (teamId), or the duo in Arena.
+ */
+export function extract(match: Match, players: Map<string, string>): Extracted | null {
+  const { info } = match;
+  const ps = info.participants;
+  // Customs (queue 0) can put friends on both sides; remakes would skew every average.
+  if (info.queueId === 0 || ps.some((p) => p.gameEndedInEarlySurrender)) return null;
+
+  const arena = info.mapId === ARENA_MAP;
+  const groups = new Map<string, Participant[]>();
+  for (const p of ps) {
+    const key = arena ? `s${p.playerSubteamId}` : String(p.teamId);
+    groups.set(key, [...(groups.get(key) ?? []), p]);
+  }
+
+  const teams: TeamRow[] = [];
+  const rows: StatRow[] = [];
+  for (const [team, members] of groups) {
+    if (members.length < 2 || !members.every((p) => players.has(p.puuid))) continue;
+    const obj = arena ? undefined : info.teams.find((t) => t.teamId === members[0].teamId)?.objectives;
+    const placement = arena ? (members[0].placement ?? null) : null;
+    teams.push({
+      team,
+      // Arena: a top-4 finish counts as a win, like the in-game result screen.
+      win: Number(arena ? placement !== null && placement <= 4 : members[0].win),
+      placement,
+      kills: sum(members, (p) => p.kills),
+      deaths: sum(members, (p) => p.deaths),
+      assists: sum(members, (p) => p.assists),
+      damage: sum(members, (p) => p.totalDamageDealtToChampions),
+      gold: sum(members, (p) => p.goldEarned),
+      towers: obj?.tower?.kills ?? null,
+      dragons: obj?.dragon?.kills ?? null,
+      barons: obj?.baron?.kills ?? null,
+    });
+    for (const p of members) {
+      rows.push({
+        player: players.get(p.puuid)!,
+        team,
+        champion: p.championName,
+        kills: p.kills,
+        deaths: p.deaths,
+        assists: p.assists,
+        damage: p.totalDamageDealtToChampions,
+        gold: p.goldEarned,
+        cs: p.totalMinionsKilled + p.neutralMinionsKilled,
+        vision: p.visionScore,
+        taken: p.totalDamageTaken,
+        objDamage: p.damageDealtToObjectives,
+        towerDamage: p.damageDealtToTurrets,
+        wardsPlaced: p.wardsPlaced,
+        wardsKilled: p.wardsKilled,
+        controlWards: p.visionWardsBoughtInGame,
+      });
+    }
+  }
+  if (!teams.length) return null;
+  return {
+    queueId: info.queueId,
+    mapId: info.mapId,
+    start: info.gameStartTimestamp,
+    duration: info.gameDuration,
+    teams,
+    rows,
+  };
+}

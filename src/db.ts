@@ -1,0 +1,162 @@
+import { DatabaseSync } from 'node:sqlite';
+import type { Extracted } from './extract.ts';
+
+const SCHEMA = `
+  -- Owner settings (the player list); never dropped with the synced data.
+  CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  -- Every match looked at, so it is never fetched twice. qualifies = 0: no all-listed team.
+  CREATE TABLE IF NOT EXISTS seen (match_id TEXT PRIMARY KEY, qualifies INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS matches (
+    id       TEXT PRIMARY KEY,
+    queue_id INTEGER NOT NULL,
+    map_id   INTEGER NOT NULL,
+    start    INTEGER NOT NULL,   -- epoch ms
+    duration INTEGER NOT NULL    -- seconds
+  );
+  -- One row per all-listed team in a match (Arena can have several duos).
+  CREATE TABLE IF NOT EXISTS teams (
+    match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    team     TEXT NOT NULL,
+    win      INTEGER NOT NULL,
+    placement INTEGER,
+    kills INTEGER, deaths INTEGER, assists INTEGER, damage INTEGER, gold INTEGER,
+    towers INTEGER, dragons INTEGER, barons INTEGER,
+    PRIMARY KEY (match_id, team)
+  );
+  CREATE TABLE IF NOT EXISTS stats (
+    match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    player   TEXT NOT NULL,      -- Riot ID as listed in PLAYERS
+    team     TEXT NOT NULL,
+    champion TEXT NOT NULL,
+    kills INTEGER, deaths INTEGER, assists INTEGER, damage INTEGER, gold INTEGER, cs INTEGER, vision INTEGER,
+    taken INTEGER, obj_damage INTEGER, tower_damage INTEGER,
+    wards_placed INTEGER, wards_killed INTEGER, control_wards INTEGER,
+    PRIMARY KEY (match_id, player)
+  );
+  CREATE INDEX IF NOT EXISTS matches_start ON matches(start);
+`;
+
+// Bump when SCHEMA changes. The database is only a copy of Riot's data, so an
+// old one is dropped and re-synced instead of migrated.
+const SCHEMA_VERSION = 2;
+
+/** Columns each player has a share of their team's total in. */
+const SHARES = ['kills', 'damage', 'taken', 'gold', 'cs', 'obj_damage', 'tower_damage', 'wards_placed', 'wards_killed', 'control_wards', 'vision'];
+
+export type Db = DatabaseSync;
+
+export function openDb(path: string): Db {
+  const db = new DatabaseSync(path);
+  db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
+  const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+  if (user_version !== SCHEMA_VERSION) {
+    db.exec('DROP TABLE IF EXISTS stats; DROP TABLE IF EXISTS teams; DROP TABLE IF EXISTS matches; DROP TABLE IF EXISTS seen; DROP TABLE IF EXISTS state;');
+    db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+  }
+  db.exec(SCHEMA);
+  return db;
+}
+
+export function getState(db: Db, key: string): string | undefined {
+  return (db.prepare('SELECT value FROM state WHERE key = ?').get(key) as { value: string } | undefined)?.value;
+}
+
+export function setState(db: Db, key: string, value: string) {
+  db.prepare('INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+}
+
+/** The admin page's list, or the PLAYERS seed until it has saved one. */
+export function getPlayers(db: Db, seed: string[]): string[] {
+  const row = db.prepare("SELECT value FROM settings WHERE key = 'players'").get() as { value: string } | undefined;
+  return row ? (JSON.parse(row.value) as string[]) : seed;
+}
+
+export function setPlayers(db: Db, players: string[]) {
+  db.prepare("INSERT INTO settings (key, value) VALUES ('players', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .run(JSON.stringify(players));
+}
+
+export function isSeen(db: Db, matchId: string): boolean {
+  return !!db.prepare('SELECT 1 FROM seen WHERE match_id = ?').get(matchId);
+}
+
+/** The player list decides what qualifies, so a new list starts from scratch. */
+export function resetIfPlayersChanged(db: Db, players: string[]): boolean {
+  const key = [...players].map((p) => p.toLowerCase()).sort().join(',');
+  if (getState(db, 'players') === key) return false;
+  db.exec('DELETE FROM stats; DELETE FROM teams; DELETE FROM matches; DELETE FROM seen; DELETE FROM state;');
+  setState(db, 'players', key);
+  return true;
+}
+
+export function saveMatch(db: Db, matchId: string, ex: Extracted | null) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare('INSERT OR REPLACE INTO seen (match_id, qualifies) VALUES (?, ?)').run(matchId, ex ? 1 : 0);
+    if (ex) {
+      db.prepare('INSERT OR REPLACE INTO matches (id, queue_id, map_id, start, duration) VALUES (?, ?, ?, ?, ?)')
+        .run(matchId, ex.queueId, ex.mapId, ex.start, ex.duration);
+      const team = db.prepare(`INSERT INTO teams (match_id, team, win, placement, kills, deaths, assists, damage, gold, towers, dragons, barons)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      for (const t of ex.teams) {
+        team.run(matchId, t.team, t.win, t.placement, t.kills, t.deaths, t.assists, t.damage, t.gold, t.towers, t.dragons, t.barons);
+      }
+      const stat = db.prepare(`INSERT INTO stats (match_id, player, team, champion, kills, deaths, assists, damage, gold, cs, vision,
+          taken, obj_damage, tower_damage, wards_placed, wards_killed, control_wards)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      for (const r of ex.rows) {
+        stat.run(matchId, r.player, r.team, r.champion, r.kills, r.deaths, r.assists, r.damage, r.gold, r.cs, r.vision,
+          r.taken, r.objDamage, r.towerDamage, r.wardsPlaced, r.wardsKilled, r.controlWards);
+      }
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+/** Everything the page shows, for one queue or all of them (queue = null). */
+export function stats(db: Db, queue: number | null) {
+  const where = 'WHERE (? IS NULL OR m.queue_id = ?)';
+  const q = [queue, queue];
+  const team = db.prepare(`
+    SELECT COUNT(*) games, COALESCE(SUM(t.win), 0) wins, AVG(m.duration) duration, AVG(t.placement) placement,
+      AVG(t.kills) kills, AVG(t.deaths) deaths, AVG(t.assists) assists, AVG(t.damage) damage, AVG(t.gold) gold,
+      AVG(t.towers) towers, AVG(t.dragons) dragons, AVG(t.barons) barons
+    FROM teams t JOIN matches m ON m.id = t.match_id ${where}`).get(...q);
+  const players = db.prepare(`
+    SELECT s.player, COUNT(*) games, SUM(t.win) wins, AVG(t.placement) placement,
+      AVG(s.kills) kills, AVG(s.deaths) deaths, AVG(s.assists) assists,
+      SUM(s.damage) * 60.0 / SUM(m.duration) dpm, SUM(s.gold) * 60.0 / SUM(m.duration) gpm,
+      SUM(s.cs) * 60.0 / SUM(m.duration) cspm, AVG(s.vision) vision,
+      SUM(s.kills + s.assists) * 1.0 / NULLIF(SUM(t.kills), 0) kp,
+      ${SHARES.map((c) => `SUM(s.${c}) * 1.0 / NULLIF(SUM(tt.${c}), 0) ${c}_share, AVG(s.${c}) ${c}_avg`).join(', ')}
+    FROM stats s JOIN matches m ON m.id = s.match_id JOIN teams t ON t.match_id = s.match_id AND t.team = s.team
+    -- Every teammate is listed, so the team's totals are the sum of its stats rows.
+    JOIN (SELECT match_id, team, ${SHARES.map((c) => `SUM(${c}) ${c}`).join(', ')} FROM stats GROUP BY match_id, team) tt
+      ON tt.match_id = s.match_id AND tt.team = s.team
+    ${where} GROUP BY s.player ORDER BY games DESC, s.player`).all(...q) as Record<string, unknown>[];
+  // Win rate of every two players on the same team.
+  const pairs = db.prepare(`
+    SELECT a.player a, b.player b, COUNT(*) games, SUM(t.win) wins
+    FROM stats a JOIN stats b ON b.match_id = a.match_id AND b.team = a.team AND b.player > a.player
+    JOIN teams t ON t.match_id = a.match_id AND t.team = a.team JOIN matches m ON m.id = a.match_id
+    ${where} GROUP BY a.player, b.player`).all(...q);
+  const champs = db.prepare(`
+    SELECT s.player, s.champion, COUNT(*) games, SUM(t.win) wins
+    FROM stats s JOIN matches m ON m.id = s.match_id JOIN teams t ON t.match_id = s.match_id AND t.team = s.team
+    ${where} GROUP BY s.player, s.champion ORDER BY games DESC, wins DESC`).all(...q) as { player: string }[];
+  for (const p of players) p.champions = champs.filter((c) => c.player === p.player).slice(0, 3);
+  const roster = db.prepare('SELECT player, champion, kills, deaths, assists FROM stats WHERE match_id = ? AND team = ? ORDER BY player');
+  const recent = (db.prepare(`
+    SELECT t.match_id id, t.team, m.queue_id queue, m.start, m.duration, t.win, t.placement, t.kills, t.deaths, t.assists
+    FROM teams t JOIN matches m ON m.id = t.match_id ${where} ORDER BY m.start DESC LIMIT 25`).all(...q) as { id: string; team: string }[])
+    .map((g) => ({ ...g, players: roster.all(g.id, g.team) }));
+  const queues = db.prepare(`
+    SELECT m.queue_id queue, COUNT(*) games FROM teams t JOIN matches m ON m.id = t.match_id
+    GROUP BY m.queue_id ORDER BY games DESC`).all();
+  return { team, players, pairs, recent, queues };
+}

@@ -1,0 +1,16 @@
+{
+  "name": "dawgstracker",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "League of Legends stats for games our group played as a full team, at dawgs.kajgm.com",
+  "license": "MIT",
+  "scripts": {
+    "start": "node src/server.ts",
+    "dev": "node --watch --env-file-if-exists=.env src/server.ts",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

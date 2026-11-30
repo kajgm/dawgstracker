@@ -1,0 +1,23 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "midnight",
+  "axes": "dark/grotesk-sans/cool",
+  "nav": "top bar with mode switch",
+  "footer": "none",
+  "imagery": "none",
+  "photos": [],
+  "entry": "summary well",
+  "signature": "form strip of the last 25 team games",
+  "sections": [
+   "summary",
+   "tabbed panel: players, share of team, together, recent games"
+  ],
+  "waived": [],
+  "prompt": "a stats dashboard for five friends who play League of Legends together",
+  "date": "2026-11-30"
+ }
+]

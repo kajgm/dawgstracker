@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dawgs Tracker</title>
+    <meta name="description" content="League of Legends stats for the games our group played as a full team: win rate, form, player stats and who wins together." />
+    <link rel="icon" href="/icon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body class="is-booting">
+    <header class="bar" id="bar">
+      <div class="container bar__in">
+        <a class="wordmark" href="/" aria-label="dawgs.kajgm.com, home">
+          <span class="wordmark__dog" aria-hidden="true"></span>
+          <b>Dawgs</b>
+          <small>kajgm.com</small>
+        </a>
+        <nav id="queues" class="seg" aria-label="Game mode"></nav>
+        <div class="sync" role="status">
+          <p id="sync"></p>
+          <span class="meter" id="sync-meter" hidden><span></span></span>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <noscript><p class="state">Dawgs loads its stats with JavaScript. Turn it on to see them.</p></noscript>
+
+      <div id="error" class="state state--error" hidden>
+        <p>The stats didn’t load. The server may be restarting.</p>
+        <button id="retry" class="btn" type="button">Try again</button>
+      </div>
+
+      <section class="summary" aria-label="Team summary">
+        <div class="headline">
+          <h1 class="label">Team win rate</h1>
+          <p class="fig"><span id="wr"></span><span class="unit">%</span></p>
+          <p id="record" class="record"></p>
+        </div>
+        <div class="form">
+          <div class="form__head"><h2 class="label">Last games, newest on the right</h2><p id="streak" class="streak"></p></div>
+          <ol id="form" class="form__chips" aria-label="Recent results"></ol>
+        </div>
+        <dl id="figs" class="figs"></dl>
+      </section>
+
+      <section class="panel" aria-label="Stats">
+        <div class="tabs" role="tablist" aria-label="Stats">
+          <button role="tab" id="tab-players" aria-controls="panel-players" data-tab="players">Players</button>
+          <button role="tab" id="tab-shares" aria-controls="panel-shares" data-tab="shares">Share of team</button>
+          <button role="tab" id="tab-pairs" aria-controls="panel-pairs" data-tab="pairs">Together</button>
+          <button role="tab" id="tab-recent" aria-controls="panel-recent" data-tab="recent">Recent games</button>
+          <span class="tabs__ink" id="ink" aria-hidden="true"></span>
+        </div>
+
+        <div role="tabpanel" id="panel-players" aria-labelledby="tab-players" class="pane">
+          <div class="scroll"><table id="players">
+            <tbody class="skel">
+              <tr><td><span></span></td></tr><tr><td><span></span></td></tr><tr><td><span></span></td></tr>
+              <tr><td><span></span></td></tr><tr><td><span></span></td></tr>
+            </tbody>
+          </table></div>
+        </div>
+        <div role="tabpanel" id="panel-shares" aria-labelledby="tab-shares" class="pane" hidden>
+          <p class="note">Each player’s share of the team’s total, with their average per game below it.</p>
+          <div class="scroll"><table id="shares" class="shares"></table></div>
+        </div>
+        <div role="tabpanel" id="panel-pairs" aria-labelledby="tab-pairs" class="pane" hidden>
+          <p id="best" class="note"></p>
+          <div class="scroll"><table id="pairs" class="pairs"></table></div>
+          <p class="note legend"><span class="sw sw--up"></span>Won more than half together <span class="sw sw--down"></span>Lost more than half. Paler means fewer games.</p>
+        </div>
+        <div role="tabpanel" id="panel-recent" aria-labelledby="tab-recent" class="pane" hidden>
+          <ol id="recent" class="recent"></ol>
+        </div>
+      </section>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>
