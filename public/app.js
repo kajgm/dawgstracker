@@ -7,6 +7,17 @@ const QUEUES = {
 const queueName = (id) => QUEUES[id] ?? (id >= 800 && id < 900 ? 'Co-op vs AI' : `Queue ${id}`);
 
 const $ = (id) => document.getElementById(id);
+const name = (riotId) => riotId.split('#')[0];
+const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
+const big = (n) => (n == null ? '–' : compact.format(n));
+const small = (n) => (n == null ? '–' : Number(n).toFixed(1));
+// [column, header, format for the per-game average]
+const SHARE_COLS = [
+  ['damage', 'Damage', big], ['taken', 'Dmg taken', big], ['gold', 'Gold', big], ['cs', 'CS', big],
+  ['kills', 'Kills', small], ['obj_damage', 'Objective dmg', big], ['tower_damage', 'Tower dmg', big],
+  ['wards_placed', 'Wards placed', small], ['wards_killed', 'Wards cleared', small],
+  ['control_wards', 'Control wards', small], ['vision', 'Vision', small],
+];
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const fix = (n, d = 1) => (n == null ? '–' : Number(n).toFixed(d));
 const int = (n) => (n == null ? '–' : Math.round(n).toLocaleString());
@@ -87,6 +98,35 @@ function render() {
         <td class="champs">${p.champions.map((c) => `<span title="${esc(c.champion)}: ${c.games} games, ${pct(c.wins, c.games)} win">${icon(c.champion)}</span>`).join('')}</td>
       </tr>`).join('')}</tbody>`
     : `<tbody><tr><td class="empty">No team games yet${sync.running ? ' — the first sync can take a while.' : '.'}</td></tr></tbody>`;
+
+  // Columns no player has a share in (e.g. towers in Arena) are left out.
+  const cols = SHARE_COLS.filter(([c]) => players.some((p) => p[`${c}_share`] != null));
+  $('shares').innerHTML = players.length
+    ? `<thead><tr><th>Player</th>${cols.map(([, label]) => `<th>${label}</th>`).join('')}</tr></thead>
+      <tbody>${players.map((p) => `<tr><td>${esc(name(p.player))}</td>${cols.map(([c, , f]) => {
+        const s = p[`${c}_share`];
+        return `<td>${s == null ? '–' : `<b>${Math.round(s * 100)}%</b>`}<small>${f(p[`${c}_avg`])}</small></td>`;
+      }).join('')}</tr>`).join('')}</tbody>`
+    : '';
+
+  const pair = new Map(data.pairs.flatMap((r) => [[`${r.a}|${r.b}`, r], [`${r.b}|${r.a}`, r]]));
+  const best = data.pairs.filter((r) => r.games >= 3).sort((x, y) => y.wins / y.games - x.wins / x.games || y.games - x.games)[0];
+  $('best').textContent = best
+    ? `Best pair: ${name(best.a)} + ${name(best.b)}, ${pct(best.wins, best.games)} in ${best.games} games.`
+    : 'Pairs need 3 games together to rank.';
+  $('pairs').innerHTML = players.length > 1
+    ? `<thead><tr><th></th>${players.map((p) => `<th>${esc(name(p.player))}</th>`).join('')}</tr></thead>
+      <tbody>${players.map((a) => `<tr><th>${esc(name(a.player))}</th>${players.map((b) => {
+        if (a.player === b.player) return `<td class="self" title="${esc(name(a.player))} overall"><b>${pct(a.wins, a.games)}</b><small>${a.games} games</small></td>`;
+        const r = pair.get(`${a.player}|${b.player}`);
+        if (!r) return '<td class="self">–</td>';
+        const wr = r.wins / r.games;
+        // Diverging around 50%; fades toward the panel color when there are few games.
+        const alpha = (Math.min(1, Math.abs(wr - 0.5) / 0.25) * Math.min(1, r.games / 10) * 0.55).toFixed(2);
+        return `<td style="background: rgb(var(--${wr >= 0.5 ? 'up' : 'down'}) / ${alpha})"
+          title="${esc(name(a.player))} + ${esc(name(b.player))}: ${r.wins}–${r.games - r.wins} (${pct(r.wins, r.games)})"><b>${pct(r.wins, r.games)}</b><small>${r.games} games</small></td>`;
+      }).join('')}</tr>`).join('')}</tbody>`
+    : '';
 
   $('recent').innerHTML = recent
     .map((g) => `<li class="${g.win ? 'win' : ''}">

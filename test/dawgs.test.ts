@@ -1,13 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extract, type Match, type Participant } from '../src/extract.ts';
-import { openDb, resetIfPlayersChanged, saveMatch, stats } from '../src/db.ts';
+import { isSeen, openDb, resetIfPlayersChanged, saveMatch, stats } from '../src/db.ts';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const us = new Map(['a', 'b', 'c', 'd', 'e', 'f'].map((p) => [p, `${p.toUpperCase()}#NA1`]));
 
 const p = (puuid: string, teamId: number, extra: Partial<Participant> = {}): Participant => ({
   puuid, teamId, win: teamId === 100, championName: 'Ahri', kills: 2, deaths: 1, assists: 3,
   totalDamageDealtToChampions: 1000, goldEarned: 500, totalMinionsKilled: 10, neutralMinionsKilled: 2, visionScore: 5,
+  totalDamageTaken: 900, damageDealtToObjectives: 3000, damageDealtToTurrets: 1500, wardsPlaced: 8, wardsKilled: 2, visionWardsBoughtInGame: 1,
   ...extra,
 });
 
@@ -30,6 +35,7 @@ test('a five-stack of listed players counts', () => {
   });
   assert.equal(ex.rows.length, 5);
   assert.equal(ex.rows[0].cs, 12);
+  assert.equal(ex.rows[0].towerDamage, 1500);
 });
 
 test('a team with anyone not listed does not count', () => {
@@ -52,6 +58,17 @@ test('arena counts each all-listed duo, top 4 is a win', () => {
   assert.deepEqual(ex.teams.map((t) => [t.team, t.win, t.placement, t.towers]), [['s1', 1, 2, null], ['s3', 0, 6, null]]);
 });
 
+test('an older schema is dropped and rebuilt', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'dawgs-')), 'old.db');
+  const old = new DatabaseSync(file);
+  old.exec('CREATE TABLE stats (match_id TEXT); CREATE TABLE seen (match_id TEXT, qualifies INTEGER); INSERT INTO seen VALUES (\'NA1_9\', 0); PRAGMA user_version = 1;');
+  old.close();
+  const db = openDb(file);
+  assert.equal(isSeen(db, 'NA1_9'), false); // re-synced from scratch
+  saveMatch(db, 'NA1_1', extract(sr(['a', 'b', 'c', 'd', 'e']), us)); // new columns exist
+  db.close();
+});
+
 test('stats aggregate per team game and per player, filtered by queue', () => {
   const db = openDb(':memory:');
   resetIfPlayersChanged(db, ['A#NA1']);
@@ -67,6 +84,12 @@ test('stats aggregate per team game and per player, filtered by queue', () => {
   assert.equal(a.games, 2);
   assert.equal(a.kp, 0.5); // (2+3)/10 team kills per game
   assert.equal(a.cspm, 12 * 2 * 60 / 3600);
+  assert.equal(a.damage_share, 0.2); // equal stats on a five-player team
+  assert.equal(a.tower_damage_avg, 1500);
+  const pair = (x: string, y: string) => all.pairs.find((r) => r.a === x && r.b === y);
+  assert.deepEqual({ ...pair('A#NA1', 'B#NA1') }, { a: 'A#NA1', b: 'B#NA1', games: 2, wins: 1 });
+  assert.deepEqual({ ...pair('A#NA1', 'E#NA1') }, { a: 'A#NA1', b: 'E#NA1', games: 1, wins: 1 });
+  assert.equal(pair('E#NA1', 'F#NA1'), undefined);
   assert.equal(all.recent.length, 2);
   assert.equal(all.recent[0].players.length, 5);
   assert.deepEqual(all.queues.map((q) => q.queue).sort(), [440, 450]);

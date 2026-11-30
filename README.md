@@ -17,6 +17,7 @@ Customs (queue 0) and remakes are skipped.
 - Every `SYNC_MINUTES` the server looks up each player's PUUID, lists their match IDs since the last pass (the first pass goes back as far as Riot keeps history), and fetches only the matches at least two listed players share. Each fetched match is recorded in `seen`, so no match is downloaded twice.
 - Calls are spaced 1.25 s apart to stay under a personal key's 100 requests / 2 minutes. The first backfill can take a while (about 50 matches a minute); the page shows progress.
 - Changing `PLAYERS` wipes the data and backfills again, because the list decides which games count.
+- The database is only a copy of Riot data: when the schema changes (`SCHEMA_VERSION` in `src/db.ts`) it is dropped and re-synced, never migrated.
 - Stats are stored under the Riot ID as written in `PLAYERS`. If someone changes their Riot ID, update the list (this triggers a full re-sync).
 
 ## Configuration
@@ -40,7 +41,7 @@ npm test
 
 ## Endpoints
 
-- `GET /api/stats?queue=<queueId>`: team averages, per-player stats, recent games and per-queue counts; omit `queue` for all modes.
+- `GET /api/stats?queue=<queueId>`: team averages, per-player stats and share of team totals (damage, damage taken, gold, CS, kills, objective and tower damage, wards, vision), win rate of every pair of players, recent games and per-queue counts; omit `queue` for all modes.
 - `GET /healthz`, `GET /version.json`.
 
 ## Release

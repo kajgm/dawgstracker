@@ -56,6 +56,23 @@ td.champs { text-align: left; }
 .roster em { color: var(--muted); font-style: normal; }
 .empty { color: var(--muted); }
 
+.note { color: var(--muted); font-size: 0.85rem; margin: -4px 0 12px; }
+.note.legend { margin-top: 10px; }
+
+.shares td b { display: block; font-weight: 600; }
+.shares td small { color: var(--muted); font-size: 0.78rem; }
+
+.pairs th, .pairs td { text-align: center; }
+.pairs th:first-child { text-align: left; }
+.pairs td { min-width: 76px; border: 2px solid var(--bg); border-radius: 6px; }
+.pairs td b { display: block; }
+.pairs td small { color: var(--muted); font-size: 0.75rem; }
+.pairs td.self { color: var(--muted); }
+.sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin: 0 4px 0 8px; }
+.sw.up { background: rgb(var(--up) / 0.6); }
+.sw.down { background: rgb(var(--down) / 0.6); }
+:root { --up: 77 141 255; --down: 229 97 107; }
+
 @media (max-width: 560px) {
   .recent li { grid-template-columns: 1fr; }
 }

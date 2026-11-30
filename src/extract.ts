@@ -15,6 +15,12 @@ export interface Participant {
   totalMinionsKilled: number;
   neutralMinionsKilled: number;
   visionScore: number;
+  totalDamageTaken: number;
+  damageDealtToObjectives: number;
+  damageDealtToTurrets: number;
+  wardsPlaced: number;
+  wardsKilled: number;
+  visionWardsBoughtInGame: number;
   gameEndedInEarlySurrender?: boolean;
 }
 
@@ -55,6 +61,12 @@ export interface StatRow {
   gold: number;
   cs: number;
   vision: number;
+  taken: number;
+  objDamage: number;
+  towerDamage: number;
+  wardsPlaced: number;
+  wardsKilled: number;
+  controlWards: number;
 }
 
 export interface Extracted {
@@ -118,6 +130,12 @@ export function extract(match: Match, players: Map<string, string>): Extracted |
         gold: p.goldEarned,
         cs: p.totalMinionsKilled + p.neutralMinionsKilled,
         vision: p.visionScore,
+        taken: p.totalDamageTaken,
+        objDamage: p.damageDealtToObjectives,
+        towerDamage: p.damageDealtToTurrets,
+        wardsPlaced: p.wardsPlaced,
+        wardsKilled: p.wardsKilled,
+        controlWards: p.visionWardsBoughtInGame,
       });
     }
   }
