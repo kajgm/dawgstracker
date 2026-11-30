@@ -7,6 +7,7 @@ export interface Participant {
   placement?: number;
   win: boolean;
   championName: string;
+  profileIcon: number;
   kills: number;
   deaths: number;
   assists: number;
@@ -54,6 +55,7 @@ export interface StatRow {
   player: string;
   team: string;
   champion: string;
+  icon: number;
   kills: number;
   deaths: number;
   assists: number;
@@ -123,6 +125,7 @@ export function extract(match: Match, players: Map<string, string>): Extracted |
         player: players.get(p.puuid)!,
         team,
         champion: p.championName,
+        icon: p.profileIcon,
         kills: p.kills,
         deaths: p.deaths,
         assists: p.assists,

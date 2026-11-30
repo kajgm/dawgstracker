@@ -10,7 +10,7 @@ import { join } from 'node:path';
 const us = new Map(['a', 'b', 'c', 'd', 'e', 'f'].map((p) => [p, `${p.toUpperCase()}#NA1`]));
 
 const p = (puuid: string, teamId: number, extra: Partial<Participant> = {}): Participant => ({
-  puuid, teamId, win: teamId === 100, championName: 'Ahri', kills: 2, deaths: 1, assists: 3,
+  puuid, teamId, win: teamId === 100, championName: 'Ahri', profileIcon: 29, kills: 2, deaths: 1, assists: 3,
   totalDamageDealtToChampions: 1000, goldEarned: 500, totalMinionsKilled: 10, neutralMinionsKilled: 2, visionScore: 5,
   totalDamageTaken: 900, damageDealtToObjectives: 3000, damageDealtToTurrets: 1500, wardsPlaced: 8, wardsKilled: 2, visionWardsBoughtInGame: 1,
   ...extra,
@@ -97,6 +97,12 @@ test('stats aggregate per team game and per player, filtered by queue', () => {
   assert.equal(all.recent.length, 2);
   assert.equal(all.recent[0].players.length, 5);
   assert.deepEqual(all.queues.map((q) => q.queue).sort(), [440, 450]);
+  // The icon comes from the newest game in any mode, whatever the filter.
+  const newer = match([p('a', 100, { profileIcon: 30 }), p('b', 100)], 420);
+  newer.info.gameStartTimestamp += 1;
+  saveMatch(db, 'NA1_4', extract(newer, us));
+  assert.equal(stats(db, 440).players.find((x) => x.player === 'A#NA1')!.icon, 30);
+  assert.equal(stats(db, 440).players.find((x) => x.player === 'B#NA1')!.icon, 29);
 
   assert.equal(stats(db, 450).team.games, 1);
   assert.equal(stats(db, 450).team.wins, 0);

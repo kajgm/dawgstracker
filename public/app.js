@@ -1,7 +1,7 @@
 const QUEUES = {
   400: 'Normal Draft', 420: 'Ranked Solo/Duo', 430: 'Normal Blind', 440: 'Ranked Flex', 450: 'ARAM',
-  480: 'Swiftplay', 490: 'Quickplay', 700: 'Clash', 720: 'ARAM Clash', 900: 'ARURF', 1020: 'One for All',
-  1300: 'Nexus Blitz', 1400: 'Ultimate Spellbook', 1700: 'Arena', 1710: 'Arena', 1900: 'URF',
+  480: 'Swiftplay', 490: 'Quickplay', 700: 'Clash', 710: 'Ranked 5s', 720: 'ARAM Clash', 900: 'ARURF', 1020: 'One for All',
+  1300: 'Nexus Blitz', 1400: 'Ultimate Spellbook', 1700: 'Arena', 1710: 'Arena', 1750: 'Arena', 1900: 'URF',
   2300: 'Brawl', 2400: 'ARAM Mayhem',
 };
 const queueName = (id) => QUEUES[id] ?? (id >= 800 && id < 900 ? 'Co-op vs AI' : `Queue ${id}`);
@@ -44,6 +44,12 @@ const icon = (champ) =>
     ? `<img class="champ" loading="lazy" alt="${esc(champ)}" title="${esc(champ)}" onerror="this.style.visibility='hidden'"
         src="https://ddragon.leagueoflegends.com/cdn/${ddragon}/img/champion/${encodeURIComponent(ICON_NAMES[champ] ?? champ)}.png">`
     : `<span class="champ" title="${esc(champ)}"></span>`;
+
+// Summoner icon beside a player's name, so players are told apart at a glance.
+const who = (p) =>
+  (ddragon && p.icon != null
+    ? `<img class="face" loading="lazy" alt="" onerror="this.remove()" src="https://ddragon.leagueoflegends.com/cdn/${ddragon}/img/profileicon/${p.icon}.png">`
+    : '') + esc(name(p.player));
 
 const TABS = ['players', 'shares', 'pairs', 'recent'];
 const params = new URLSearchParams(location.search);
@@ -158,7 +164,7 @@ function renderStats() {
   $('players').innerHTML = players.length
     ? `<thead><tr><th>Player</th><th>Games</th><th>Win</th><th>KDA</th><th>K / D / A</th><th>KP</th><th>Dmg/min</th><th>Gold/min</th><th>CS/min</th><th>Vision</th><th>Top champs</th></tr></thead>
       <tbody>${players.map((p, i) => `<tr class="rise" style="--i:${i}">
-        <td class="player">${esc(name(p.player))}</td><td>${p.games}</td>
+        <td class="player">${who(p)}</td><td>${p.games}</td>
         <td>${pct(p.wins, p.games)}<span class="meter"><span style="--v:${p.games ? p.wins / p.games : 0}"></span></span></td>
         <td>${kda(p.kills, p.deaths, p.assists)}</td><td>${fix(p.kills)} / ${fix(p.deaths)} / ${fix(p.assists)}</td>
         <td>${p.kp == null ? '–' : `${Math.round(p.kp * 100)}%`}</td><td>${int(p.dpm)}</td><td>${int(p.gpm)}</td>
@@ -171,7 +177,7 @@ function renderStats() {
   const cols = SHARE_COLS.filter(([c]) => players.some((p) => p[`${c}_share`] != null));
   $('shares').innerHTML = players.length
     ? `<thead><tr><th>Player</th>${cols.map(([, label]) => `<th>${label}</th>`).join('')}</tr></thead>
-      <tbody>${players.map((p, i) => `<tr class="rise" style="--i:${i}"><td class="player">${esc(name(p.player))}</td>${cols.map(([c, , f]) => {
+      <tbody>${players.map((p, i) => `<tr class="rise" style="--i:${i}"><td class="player">${who(p)}</td>${cols.map(([c, , f]) => {
         const s = p[`${c}_share`];
         return `<td><b>${s == null ? '–' : `${Math.round(s * 100)}%`}</b><small>${f(p[`${c}_avg`])}</small></td>`;
       }).join('')}</tr>`).join('')}</tbody>`
@@ -185,7 +191,7 @@ function renderStats() {
     : 'A pair needs 3 games together to rank.';
   $('pairs').innerHTML = players.length > 1
     ? `<thead><tr><th></th>${players.map((p) => `<th>${esc(name(p.player))}</th>`).join('')}</tr></thead>
-      <tbody>${players.map((a, i) => `<tr class="rise" style="--i:${i}"><td class="player">${esc(name(a.player))}</td>${players.map((b) => {
+      <tbody>${players.map((a, i) => `<tr class="rise" style="--i:${i}"><td class="player">${who(a)}</td>${players.map((b) => {
         if (a.player === b.player) return `<td class="self" title="${esc(name(a.player))} overall"><b>${pct(a.wins, a.games)}</b><small>overall</small></td>`;
         const r = pair.get(`${a.player}|${b.player}`);
         if (!r) return '<td class="self">–</td>';

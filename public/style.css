@@ -131,7 +131,8 @@ td.champs { text-align: left; }
 td .meter { margin-top: var(--space-2xs); margin-left: auto; width: 48px; }
 td .meter > span { animation: fill var(--dur-long) var(--ease-out) both; animation-delay: calc(var(--i) * 28ms + 120ms); }
 @keyframes fill { from { transform: scaleX(0); } }
-.player { font-weight: 500; color: var(--color-ink); }
+.player { font-weight: 500; color: var(--color-ink); white-space: nowrap; }
+.face { display: inline-block; width: 24px; height: 24px; border-radius: 50%; vertical-align: middle; margin-right: var(--space-xs); box-shadow: 0 0 0 1px var(--color-rule); }
 
 .champ { width: 28px; height: 28px; border-radius: var(--radius-chip); vertical-align: middle; background: var(--color-paper-3); display: inline-block; }
 .champs .champ { margin-right: var(--space-2xs); }
@@ -211,6 +212,15 @@ td .meter > span { animation: fill var(--dur-long) var(--ease-out) both; animati
 .msg--ok { color: var(--color-success); }
 .msg--error { color: var(--color-error); }
 #sync-line { font-size: var(--text-sm); }
+
+/* Entrance on page load: the bar drops in, the dog swings in behind the name, then the summary and the panel rise in turn. Uses fill: backwards so the loading dim still works afterwards. */
+.bar { animation: drop var(--dur-long) var(--ease-out) backwards; }
+.wordmark__dog { animation: swing 700ms var(--ease-out) 120ms backwards; }
+main > section { animation: rise-in 560ms var(--ease-out) backwards; animation-delay: calc(180ms + var(--n, 0) * 110ms); }
+main > section + section { --n: 1; }
+@keyframes drop { from { opacity: 0; transform: translateY(-100%); } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(18px); } }
+@keyframes swing { from { opacity: 0; transform: translateY(-54%) translateX(-12px) rotate(-18deg); } }
 
 /* Fetching for a new mode: the old numbers stay, dimmed, until the new ones arrive. */
 main > section { transition: opacity var(--dur-short) var(--ease-out); }

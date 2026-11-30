@@ -29,6 +29,7 @@ const SCHEMA = `
     player   TEXT NOT NULL,      -- Riot ID as listed in PLAYERS
     team     TEXT NOT NULL,
     champion TEXT NOT NULL,
+    icon     INTEGER,            -- summoner icon at the time of the game
     kills INTEGER, deaths INTEGER, assists INTEGER, damage INTEGER, gold INTEGER, cs INTEGER, vision INTEGER,
     taken INTEGER, obj_damage INTEGER, tower_damage INTEGER,
     wards_placed INTEGER, wards_killed INTEGER, control_wards INTEGER,
@@ -39,7 +40,7 @@ const SCHEMA = `
 
 // Bump when SCHEMA changes. The database is only a copy of Riot's data, so an
 // old one is dropped and re-synced instead of migrated.
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 /** Columns each player has a share of their team's total in. */
 const SHARES = ['kills', 'damage', 'taken', 'gold', 'cs', 'obj_damage', 'tower_damage', 'wards_placed', 'wards_killed', 'control_wards', 'vision'];
@@ -103,11 +104,11 @@ export function saveMatch(db: Db, matchId: string, ex: Extracted | null) {
       for (const t of ex.teams) {
         team.run(matchId, t.team, t.win, t.placement, t.kills, t.deaths, t.assists, t.damage, t.gold, t.towers, t.dragons, t.barons);
       }
-      const stat = db.prepare(`INSERT INTO stats (match_id, player, team, champion, kills, deaths, assists, damage, gold, cs, vision,
+      const stat = db.prepare(`INSERT INTO stats (match_id, player, team, champion, icon, kills, deaths, assists, damage, gold, cs, vision,
           taken, obj_damage, tower_damage, wards_placed, wards_killed, control_wards)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       for (const r of ex.rows) {
-        stat.run(matchId, r.player, r.team, r.champion, r.kills, r.deaths, r.assists, r.damage, r.gold, r.cs, r.vision,
+        stat.run(matchId, r.player, r.team, r.champion, r.icon, r.kills, r.deaths, r.assists, r.damage, r.gold, r.cs, r.vision,
           r.taken, r.objDamage, r.towerDamage, r.wardsPlaced, r.wardsKilled, r.controlWards);
       }
     }
@@ -133,6 +134,8 @@ export function stats(db: Db, queue: number | null) {
       SUM(s.damage) * 60.0 / SUM(m.duration) dpm, SUM(s.gold) * 60.0 / SUM(m.duration) gpm,
       SUM(s.cs) * 60.0 / SUM(m.duration) cspm, AVG(s.vision) vision,
       SUM(s.kills + s.assists) * 1.0 / NULLIF(SUM(t.kills), 0) kp,
+      -- The icon from their newest game in any mode.
+      (SELECT i.icon FROM stats i JOIN matches im ON im.id = i.match_id WHERE i.player = s.player ORDER BY im.start DESC LIMIT 1) icon,
       ${SHARES.map((c) => `SUM(s.${c}) * 1.0 / NULLIF(SUM(tt.${c}), 0) ${c}_share, AVG(s.${c}) ${c}_avg`).join(', ')}
     FROM stats s JOIN matches m ON m.id = s.match_id JOIN teams t ON t.match_id = s.match_id AND t.team = s.team
     -- Every teammate is listed, so the team's totals are the sum of its stats rows.
