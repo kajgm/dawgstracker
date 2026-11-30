@@ -7,10 +7,23 @@ const QUEUES = {
 const queueName = (id) => QUEUES[id] ?? (id >= 800 && id < 900 ? 'Co-op vs AI' : `Queue ${id}`);
 
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const name = (riotId) => riotId.split('#')[0];
+const fix = (n, d = 1) => (n == null ? '–' : Number(n).toFixed(d));
+const int = (n) => (n == null ? '–' : Math.round(n).toLocaleString());
+const pct = (w, g) => (g ? `${Math.round((100 * w) / g)}%` : '–');
+const kda = (k, d, a) => (k == null ? '–' : fix((k + a) / Math.max(d, 1), 2));
+const mins = (s) => (s == null ? '–' : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`);
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 const big = (n) => (n == null ? '–' : compact.format(n));
 const small = (n) => (n == null ? '–' : Number(n).toFixed(1));
+const day = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const ago = (iso) => {
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+
 // [column, header, format for the per-game average]
 const SHARE_COLS = [
   ['damage', 'Damage', big], ['taken', 'Dmg taken', big], ['gold', 'Gold', big], ['cs', 'CS', big],
@@ -18,22 +31,12 @@ const SHARE_COLS = [
   ['wards_placed', 'Wards placed', small], ['wards_killed', 'Wards cleared', small],
   ['control_wards', 'Control wards', small], ['vision', 'Vision', small],
 ];
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const fix = (n, d = 1) => (n == null ? '–' : Number(n).toFixed(d));
-const int = (n) => (n == null ? '–' : Math.round(n).toLocaleString());
-const pct = (w, g) => (g ? `${Math.round((100 * w) / g)}%` : '–');
-const kda = (k, d, a) => (k == null ? '–' : fix((k + a) / Math.max(d, 1), 2));
-const mins = (s) => (s == null ? '–' : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`);
-const ago = (iso) => {
-  const m = Math.round((Date.now() - new Date(iso)) / 60000);
-  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
-};
 
 // Champion icons from Riot's Data Dragon CDN; the match API's names match its file names except these.
 let ddragon = null;
 fetch('https://ddragon.leagueoflegends.com/api/versions.json')
   .then((r) => r.json())
-  .then((v) => { ddragon = v[0]; render(); })
+  .then((v) => { ddragon = v[0]; if (data) renderStats(); })
   .catch(() => {});
 const ICON_NAMES = { FiddleSticks: 'Fiddlesticks' };
 const icon = (champ) =>
@@ -42,108 +45,216 @@ const icon = (champ) =>
         src="https://ddragon.leagueoflegends.com/cdn/${ddragon}/img/champion/${encodeURIComponent(ICON_NAMES[champ] ?? champ)}.png">`
     : `<span class="champ" title="${esc(champ)}"></span>`;
 
-let queue = new URLSearchParams(location.search).get('queue') ?? '';
+const TABS = ['players', 'shares', 'pairs', 'recent'];
+const params = new URLSearchParams(location.search);
+let queue = params.get('queue') ?? '';
+let tab = TABS.includes(params.get('tab')) ? params.get('tab') : 'players';
 let data = null;
+let lastStats = '';
+
+function saveUrl() {
+  const p = new URLSearchParams();
+  if (queue) p.set('queue', queue);
+  if (tab !== 'players') p.set('tab', tab);
+  history.replaceState(null, '', p.size ? `?${p}` : location.pathname);
+}
+
+/** Counts a figure from its last value to the new one; the label key carries it across re-renders. */
+const shown = new Map();
+function count(el, key, to, fmt) {
+  const from = shown.get(key);
+  shown.set(key, to);
+  if (to == null || from == null || from === to || reduce.matches) return void (el.textContent = fmt(to));
+  const t0 = performance.now();
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / 600);
+    el.textContent = fmt(from + (to - from) * (1 - (1 - k) ** 3));
+    if (k < 1) requestAnimationFrame(step);
+  };
+  el.textContent = fmt(from);
+  requestAnimationFrame(step);
+}
 
 async function load() {
+  document.body.classList.add('is-loading');
+  $('retry').disabled = true;
   try {
     const r = await fetch(`/api/stats${queue ? `?queue=${encodeURIComponent(queue)}` : ''}`);
-    if (!r.ok) throw new Error(r.status);
+    if (!r.ok) throw new Error(String(r.status));
     data = await r.json();
-    render();
+    $('error').hidden = true;
+    renderSync();
+    const { sync, ...rest } = data;
+    const key = JSON.stringify(rest);
+    // The minute refresh only redraws (and replays its motion) when the numbers moved.
+    if (key !== lastStats) {
+      lastStats = key;
+      renderStats();
+    }
   } catch {
-    $('sync').textContent = 'Could not load stats.';
-    $('sync').className = 'sync error';
+    if (!data) $('error').hidden = false;
+    else {
+      $('sync').textContent = 'Could not refresh. Showing the last numbers.';
+      $('sync').parentElement.classList.add('is-error');
+    }
+  } finally {
+    document.body.classList.remove('is-loading', 'is-booting');
+    $('retry').disabled = false;
   }
 }
 
-function render() {
-  if (!data) return;
-  const { team: t, players, recent, queues, sync } = data;
+function renderSync() {
+  const { sync } = data;
+  const box = $('sync').parentElement;
+  box.classList.toggle('is-error', !!sync.lastError && !sync.running);
+  $('sync').textContent = sync.running
+    ? `Syncing, ${sync.done} of ${sync.total || '?'} matches`
+    : sync.lastError ?? (sync.lastSync ? `Updated ${ago(sync.lastSync)}` : 'Waiting for the first sync');
+  const meter = $('sync-meter');
+  meter.hidden = !(sync.running && sync.total);
+  meter.firstElementChild.style.setProperty('--v', sync.total ? sync.done / sync.total : 0);
+}
 
-  const s = $('sync');
-  s.className = sync.lastError ? 'sync error' : 'sync';
-  s.textContent = sync.running
-    ? `Syncing… ${sync.done}/${sync.total || '?'} matches checked`
-    : sync.lastError ?? (sync.lastSync ? `Updated ${ago(sync.lastSync)}` : 'Waiting for first sync');
+function renderStats() {
+  const { team: t, players, pairs, recent, queues } = data;
 
   const total = queues.reduce((n, q) => n + q.games, 0);
   $('queues').innerHTML = [{ queue: '', games: total }, ...queues]
-    .map((q) => `<button data-q="${q.queue}" aria-pressed="${String(q.queue) === queue}">${q.queue === '' ? 'All modes' : esc(queueName(q.queue))}<span>${q.games}</span></button>`)
+    .map((q) => `<button type="button" data-q="${q.queue}" aria-pressed="${String(q.queue) === queue}">${q.queue === '' ? 'All modes' : esc(queueName(q.queue))}<span>${q.games}</span></button>`)
     .join('');
 
-  const tiles = [
-    ['Games', int(t.games)],
-    ['Win rate', pct(t.wins, t.games)],
-    ['Record', t.games ? `${t.wins}–${t.games - t.wins}` : '–'],
-    ['Team KDA', kda(t.kills, t.deaths, t.assists)],
-    ['Kills / game', fix(t.kills)],
-    ['Deaths / game', fix(t.deaths)],
-    ['Assists / game', fix(t.assists)],
-    ['Damage / game', int(t.damage)],
-    ['Gold / game', int(t.gold)],
-    ['Avg length', mins(t.duration)],
-  ];
-  if (t.towers != null) tiles.push(['Towers / game', fix(t.towers)], ['Dragons / game', fix(t.dragons)], ['Barons / game', fix(t.barons)]);
-  if (t.placement != null) tiles.push(['Arena avg place', fix(t.placement)]);
-  $('tiles').innerHTML = tiles.map(([k, v]) => `<div class="tile"><b>${v}</b><small>${k}</small></div>`).join('');
+  // Headline
+  count($('wr'), 'wr', t.games ? (100 * t.wins) / t.games : null, (v) => (v == null ? '–' : String(Math.round(v))));
+  $('record').innerHTML = t.games
+    ? `<span>${t.wins} won</span><span>${t.games - t.wins} lost</span><span>${t.games} games</span>`
+    : '<span>No team games yet</span>';
 
+  // Form strip: newest on the right, a win stands tall.
+  $('form').innerHTML = [...recent].reverse().map((g, i) => {
+    const res = g.placement != null ? `#${g.placement}` : g.win ? 'Victory' : 'Defeat';
+    const tip = `${res}, ${queueName(g.queue)}, ${day(g.start)}, ${g.kills}/${g.deaths}/${g.assists}`;
+    return `<li tabindex="0" class="${g.win ? 'win' : 'loss'}" style="--i:${i};--h:${g.win ? 100 : 38}%" data-tip="${esc(tip)}" aria-label="${esc(tip)}"></li>`;
+  }).join('');
+
+  const figs = [
+    ['Team KDA', t.games ? (t.kills + t.assists) / Math.max(t.deaths, 1) : null, (v) => fix(v, 2)],
+    ['Kills a game', t.kills, small],
+    ['Deaths a game', t.deaths, small],
+    ['Assists a game', t.assists, small],
+    ['Damage a game', t.damage, big],
+    ['Gold a game', t.gold, big],
+    ['Game length', t.duration, mins],
+  ];
+  if (t.towers != null) figs.push(['Towers', t.towers, small], ['Dragons', t.dragons, small], ['Barons', t.barons, small]);
+  if (t.placement != null) figs.push(['Arena place', t.placement, small]);
+  $('figs').innerHTML = figs.map(([k]) => `<div><dt>${k}</dt><dd></dd></div>`).join('');
+  [...$('figs').querySelectorAll('dd')].forEach((dd, i) => count(dd, figs[i][0], figs[i][1], figs[i][2]));
+
+  // Players
   $('players').innerHTML = players.length
     ? `<thead><tr><th>Player</th><th>Games</th><th>Win</th><th>KDA</th><th>K / D / A</th><th>KP</th><th>Dmg/min</th><th>Gold/min</th><th>CS/min</th><th>Vision</th><th>Top champs</th></tr></thead>
-      <tbody>${players.map((p) => `<tr>
-        <td>${esc(p.player.split('#')[0])}</td><td>${p.games}</td><td>${pct(p.wins, p.games)}</td>
+      <tbody>${players.map((p, i) => `<tr class="rise" style="--i:${i}">
+        <td class="player">${esc(name(p.player))}</td><td>${p.games}</td>
+        <td>${pct(p.wins, p.games)}<span class="meter"><span style="--v:${p.games ? p.wins / p.games : 0}"></span></span></td>
         <td>${kda(p.kills, p.deaths, p.assists)}</td><td>${fix(p.kills)} / ${fix(p.deaths)} / ${fix(p.assists)}</td>
         <td>${p.kp == null ? '–' : `${Math.round(p.kp * 100)}%`}</td><td>${int(p.dpm)}</td><td>${int(p.gpm)}</td>
         <td>${fix(p.cspm)}</td><td>${fix(p.vision)}</td>
-        <td class="champs">${p.champions.map((c) => `<span title="${esc(c.champion)}: ${c.games} games, ${pct(c.wins, c.games)} win">${icon(c.champion)}</span>`).join('')}</td>
+        <td class="champs">${p.champions.map((c) => `<span title="${esc(c.champion)}: ${c.games} games, ${pct(c.wins, c.games)} won">${icon(c.champion)}</span>`).join('')}</td>
       </tr>`).join('')}</tbody>`
-    : `<tbody><tr><td class="empty">No team games yet${sync.running ? ' — the first sync can take a while.' : '.'}</td></tr></tbody>`;
+    : `<tbody><tr><td class="empty">No team games here yet. ${data.sync.running ? 'The first sync is still running.' : 'They show up after the next sync.'}</td></tr></tbody>`;
 
-  // Columns no player has a share in (e.g. towers in Arena) are left out.
+  // Share of team. Columns nobody has a share in (towers in Arena) are left out.
   const cols = SHARE_COLS.filter(([c]) => players.some((p) => p[`${c}_share`] != null));
   $('shares').innerHTML = players.length
     ? `<thead><tr><th>Player</th>${cols.map(([, label]) => `<th>${label}</th>`).join('')}</tr></thead>
-      <tbody>${players.map((p) => `<tr><td>${esc(name(p.player))}</td>${cols.map(([c, , f]) => {
+      <tbody>${players.map((p, i) => `<tr class="rise" style="--i:${i}"><td class="player">${esc(name(p.player))}</td>${cols.map(([c, , f]) => {
         const s = p[`${c}_share`];
-        return `<td>${s == null ? '–' : `<b>${Math.round(s * 100)}%</b>`}<small>${f(p[`${c}_avg`])}</small></td>`;
+        return `<td><b>${s == null ? '–' : `${Math.round(s * 100)}%`}</b><small>${f(p[`${c}_avg`])}</small></td>`;
       }).join('')}</tr>`).join('')}</tbody>`
     : '';
 
-  const pair = new Map(data.pairs.flatMap((r) => [[`${r.a}|${r.b}`, r], [`${r.b}|${r.a}`, r]]));
-  const best = data.pairs.filter((r) => r.games >= 3).sort((x, y) => y.wins / y.games - x.wins / x.games || y.games - x.games)[0];
+  // Together
+  const pair = new Map(pairs.flatMap((r) => [[`${r.a}|${r.b}`, r], [`${r.b}|${r.a}`, r]]));
+  const best = pairs.filter((r) => r.games >= 3).sort((x, y) => y.wins / y.games - x.wins / x.games || y.games - x.games)[0];
   $('best').textContent = best
-    ? `Best pair: ${name(best.a)} + ${name(best.b)}, ${pct(best.wins, best.games)} in ${best.games} games.`
-    : 'Pairs need 3 games together to rank.';
+    ? `Best pair: ${name(best.a)} and ${name(best.b)}, ${pct(best.wins, best.games)} in ${best.games} games.`
+    : 'A pair needs 3 games together to rank.';
   $('pairs').innerHTML = players.length > 1
     ? `<thead><tr><th></th>${players.map((p) => `<th>${esc(name(p.player))}</th>`).join('')}</tr></thead>
-      <tbody>${players.map((a) => `<tr><th>${esc(name(a.player))}</th>${players.map((b) => {
-        if (a.player === b.player) return `<td class="self" title="${esc(name(a.player))} overall"><b>${pct(a.wins, a.games)}</b><small>${a.games} games</small></td>`;
+      <tbody>${players.map((a, i) => `<tr class="rise" style="--i:${i}"><td class="player">${esc(name(a.player))}</td>${players.map((b) => {
+        if (a.player === b.player) return `<td class="self" title="${esc(name(a.player))} overall"><b>${pct(a.wins, a.games)}</b><small>overall</small></td>`;
         const r = pair.get(`${a.player}|${b.player}`);
         if (!r) return '<td class="self">–</td>';
         const wr = r.wins / r.games;
-        // Diverging around 50%; fades toward the panel color when there are few games.
-        const alpha = (Math.min(1, Math.abs(wr - 0.5) / 0.25) * Math.min(1, r.games / 10) * 0.55).toFixed(2);
-        return `<td style="background: rgb(var(--${wr >= 0.5 ? 'up' : 'down'}) / ${alpha})"
-          title="${esc(name(a.player))} + ${esc(name(b.player))}: ${r.wins}–${r.games - r.wins} (${pct(r.wins, r.games)})"><b>${pct(r.wins, r.games)}</b><small>${r.games} games</small></td>`;
+        // Diverging around 50%, full strength 25 points out; fades toward the panel when there are few games.
+        const mix = Math.round(Math.min(1, Math.abs(wr - 0.5) / 0.25) * Math.min(1, r.games / 10) * 55);
+        return `<td style="background: color-mix(in oklab, var(--color-${wr >= 0.5 ? 'win' : 'loss'}) ${mix}%, transparent)"
+          title="${esc(name(a.player))} and ${esc(name(b.player))}: ${r.wins} won, ${r.games - r.wins} lost"><b>${pct(r.wins, r.games)}</b><small>${r.games} games</small></td>`;
       }).join('')}</tr>`).join('')}</tbody>`
     : '';
 
-  $('recent').innerHTML = recent
-    .map((g) => `<li class="${g.win ? 'win' : ''}">
-      <div class="meta"><b>${g.placement != null ? `#${g.placement}` : g.win ? 'Victory' : 'Defeat'} · ${esc(queueName(g.queue))}</b>
-        <small>${new Date(g.start).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${mins(g.duration)} · ${g.kills}/${g.deaths}/${g.assists}</small></div>
-      <div class="roster">${g.players.map((p) => `<span>${icon(p.champion)} ${esc(p.player.split('#')[0])} <em>${p.kills}/${p.deaths}/${p.assists}</em></span>`).join('')}</div>
-    </li>`)
-    .join('');
+  // Recent games
+  $('recent').innerHTML = recent.length
+    ? recent.map((g, i) => `<li class="rise ${g.win ? 'win' : ''}" style="--i:${i}">
+        <span class="res">${g.placement != null ? `#${g.placement} place` : g.win ? 'Victory' : 'Defeat'}</span>
+        <span class="when"><span>${esc(queueName(g.queue))}</span><span>${day(g.start)}, ${mins(g.duration)}</span></span>
+        <span class="kda">${g.kills}/${g.deaths}/${g.assists}</span>
+        <span class="roster">${g.players.map((p) => `<span>${icon(p.champion)} ${esc(name(p.player))} <em>${p.kills}/${p.deaths}/${p.assists}</em></span>`).join('')}</span>
+      </li>`).join('')
+    : '<li class="empty">No team games here yet.</li>';
+
+  showTab(tab, false);
+}
+
+function moveInk() {
+  const b = document.querySelector(`[data-tab="${tab}"]`);
+  const ink = $('ink');
+  ink.style.setProperty('--x', `${b.offsetLeft}px`);
+  ink.style.setProperty('--w', b.offsetWidth);
+}
+
+function showTab(next, focus) {
+  tab = next;
+  for (const b of document.querySelectorAll('[role="tab"]')) {
+    const on = b.dataset.tab === tab;
+    b.setAttribute('aria-selected', on);
+    b.tabIndex = on ? 0 : -1;
+    if (on && focus) b.focus();
+    const pane = $(b.getAttribute('aria-controls'));
+    pane.hidden = !on;
+    pane.classList.toggle('is-entering', on);
+  }
+  moveInk();
+  saveUrl();
 }
 
 $('queues').addEventListener('click', (e) => {
   const b = e.target.closest('button');
-  if (!b) return;
+  if (!b || b.dataset.q === queue) return;
   queue = b.dataset.q;
-  history.replaceState(null, '', queue ? `?queue=${queue}` : '/');
+  for (const x of $('queues').children) x.setAttribute('aria-pressed', x === b);
+  saveUrl();
   load();
 });
 
+const tabs = document.querySelector('[role="tablist"]');
+tabs.addEventListener('click', (e) => {
+  const b = e.target.closest('[role="tab"]');
+  if (b && b.dataset.tab !== tab) showTab(b.dataset.tab, false);
+});
+tabs.addEventListener('keydown', (e) => {
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  showTab(TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length], true);
+});
+$('retry').addEventListener('click', load);
+for (const pane of document.querySelectorAll('.pane')) pane.addEventListener('animationend', (e) => e.target === pane && pane.classList.remove('is-entering'));
+
+addEventListener('resize', moveInk);
+document.fonts?.ready.then(moveInk);
+addEventListener('scroll', () => $('bar').classList.toggle('is-scrolled', scrollY > 4), { passive: true });
+
+showTab(tab, false);
 load();
 setInterval(load, 60_000);
