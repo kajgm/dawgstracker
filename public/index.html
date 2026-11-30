@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dawgs Tracker</title>
+    <link rel="icon" href="/icon.svg" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Dawgs</h1>
+        <p class="sub">Only games where the whole team is us.</p>
+      </div>
+      <p id="sync" class="sync" aria-live="polite"></p>
+    </header>
+    <main>
+      <nav id="queues" class="chips" aria-label="Game mode"></nav>
+      <section id="tiles" class="tiles" aria-label="Team averages"></section>
+      <h2>Players</h2>
+      <div class="scroll"><table id="players"></table></div>
+      <h2>Recent games</h2>
+      <ol id="recent" class="recent"></ol>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>

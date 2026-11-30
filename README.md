@@ -1,0 +1,50 @@
+# dawgstracker
+
+League of Legends stats for the games our group played **as a team**, at https://dawgs.kajgm.com.
+
+A game counts only when every player on our team is in the player list. Solo queue and games with randoms are left out. This works in every mode:
+
+| Mode | Team |
+|---|---|
+| Summoner's Rift (flex, normals, Swiftplay, Clash, ...), ARAM, rotating modes | the 5-player side |
+| Arena | the 2-player duo (top 4 counts as a win; average placement shown) |
+
+Customs (queue 0) and remakes are skipped.
+
+## How it works
+
+- No dependencies. Node 26 runs `src/*.ts` directly; `node:sqlite` stores the data in `$DATA_DIR/dawgs.db`; `public/` is a static page.
+- Every `SYNC_MINUTES` the server looks up each player's PUUID, lists their match IDs since the last pass (the first pass goes back as far as Riot keeps history), and fetches only the matches at least two listed players share. Each fetched match is recorded in `seen`, so no match is downloaded twice.
+- Calls are spaced 1.25 s apart to stay under a personal key's 100 requests / 2 minutes. The first backfill can take a while (about 50 matches a minute); the page shows progress.
+- Changing `PLAYERS` wipes the data and backfills again, because the list decides which games count.
+- Stats are stored under the Riot ID as written in `PLAYERS`. If someone changes their Riot ID, update the list (this triggers a full re-sync).
+
+## Configuration
+
+| Env | Default | |
+|---|---|---|
+| `RIOT_API_KEY` | (none) | Riot developer portal key. Without it the site serves what it has and does not sync. |
+| `PLAYERS` | (none) | Comma-separated Riot IDs, e.g. `Name One#NA1,Name Two#NA1` |
+| `RIOT_ROUTE` | `americas` | Match-v5 region for the players' server: `americas`, `europe`, `asia`, `sea` |
+| `SYNC_MINUTES` | `15` | Time between syncs |
+| `DATA_DIR` | `./data` | SQLite location |
+| `PORT` | `3000` | |
+
+## Develop
+
+```sh
+cp .env.template .env   # fill in the key and players
+npm run dev             # http://localhost:3000
+npm test
+```
+
+## Endpoints
+
+- `GET /api/stats?queue=<queueId>`: team averages, per-player stats, recent games and per-queue counts; omit `queue` for all modes.
+- `GET /healthz`, `GET /version.json`.
+
+## Release
+
+Actions → **Release** on `main` (bump patch/minor/major) tags `vX.Y.Z` and builds `ghcr.io/kajgm/dawgstracker:X.Y.Z`. Without Actions permission: `gh release create vX.Y.Z --target <main sha> --generate-notes`; the tag push triggers `image.yml`. Deploy by bumping `newTag` in `kajgm/homelab` `k8s/apps/public/dawgstracker/manifests/kustomization.yaml`.
+
+Riot's legal note: dawgstracker isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties.
