@@ -81,9 +81,9 @@ main { padding-block: var(--space-lg) var(--space-2xl); display: grid; gap: var(
 .form__chips li {
   position: relative; aspect-ratio: 1; display: grid; place-items: center; border-radius: var(--radius-chip);
   font-size: var(--text-xs); font-weight: 700; cursor: default; outline-offset: 2px;
-  animation: pop var(--dur-short) var(--ease-out) both; animation-delay: calc(var(--i) * 20ms);
   transition: transform var(--dur-micro) var(--ease-out), box-shadow var(--dur-micro) var(--ease-out);
 }
+.form__chips li.pop { animation: pop var(--dur-short) var(--ease-out) both; animation-delay: calc(var(--i) * 20ms); }
 .form__chips li.win { background: color-mix(in oklab, var(--color-win) 80%, var(--color-paper)); color: var(--color-accent-ink); }
 .form__chips li.loss { background: color-mix(in oklab, var(--color-loss) 22%, var(--color-paper-3)); color: var(--color-loss); }
 .form__chips li:hover { transform: translateY(-2px); box-shadow: var(--shadow-card); }
@@ -159,7 +159,7 @@ tbody tr:hover, tbody tr:hover td:first-child { background: var(--color-paper-3)
 tbody tr.rise { animation: enter var(--dur-short) var(--ease-out) both; animation-delay: calc(var(--i) * 28ms); }
 td.champs { text-align: left; }
 td .meter { margin-top: var(--space-2xs); margin-left: auto; width: 48px; }
-td .meter > span { animation: fill var(--dur-long) var(--ease-out) both; animation-delay: calc(var(--i) * 28ms + 120ms); }
+.rise td .meter > span { animation: fill var(--dur-long) var(--ease-out) both; animation-delay: calc(var(--i) * 28ms + 120ms); }
 @keyframes fill { from { transform: scaleX(0); } }
 .player { font-weight: 500; color: var(--color-ink); white-space: nowrap; }
 /* Long names are cut with an ellipsis so they never run into the first number. */

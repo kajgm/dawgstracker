@@ -105,8 +105,13 @@ function count(el, key, to, fmt) {
   requestAnimationFrame(step);
 }
 
-async function load() {
-  document.body.classList.add('is-loading');
+/** Entrance motion (rows rise, chips pop, meters fill). Off for the background refresh, so a redraw updates in place. */
+let motion = true;
+const rise = () => (motion ? 'rise' : '');
+
+/** `user`: a mode switch or retry, which dims the old numbers and replays the entrance. The minute refresh does neither. */
+async function load(user = false) {
+  if (user) document.body.classList.add('is-loading');
   $('retry').disabled = true;
   try {
     const r = await fetch(`/api/stats${queue ? `?queue=${encodeURIComponent(queue)}` : ''}`);
@@ -116,10 +121,12 @@ async function load() {
     renderSync();
     const { sync, ...rest } = data;
     const key = JSON.stringify(rest);
-    // The minute refresh only redraws (and replays its motion) when the numbers moved.
+    // The minute refresh only redraws when the numbers moved, and then without the entrance motion.
     if (key !== lastStats) {
       lastStats = key;
+      motion = user || document.body.classList.contains('is-booting');
       renderStats();
+      motion = true; // sorting and tab switches still animate
     }
   } catch {
     if (!data) $('error').hidden = false;
@@ -163,7 +170,7 @@ function renderStats() {
   $('form').innerHTML = [...recent].reverse().map((g, i) => {
     const res = g.placement != null ? `#${g.placement}` : g.win ? 'Victory' : 'Defeat';
     const tip = `${res}, ${queueName(g.queue)}, ${day(g.start)}, ${g.kills}/${g.deaths}/${g.assists}`;
-    return `<li tabindex="0" class="${g.win ? 'win' : 'loss'}" style="--i:${i}" data-tip="${esc(tip)}" aria-label="${esc(tip)}">${g.win ? 'W' : 'L'}</li>`;
+    return `<li tabindex="0" class="${g.win ? 'win' : 'loss'}${motion ? ' pop' : ''}" style="--i:${i}" data-tip="${esc(tip)}" aria-label="${esc(tip)}">${g.win ? 'W' : 'L'}</li>`;
   }).join('');
   const run = recent.findIndex((g) => g.win !== recent[0]?.win);
   const n = run === -1 ? recent.length : run;
@@ -194,7 +201,7 @@ function renderStats() {
     : 'A pair needs 3 games together to rank.';
   $('pairs').innerHTML = players.length > 1
     ? `<thead><tr><th></th>${players.map((p) => `<th>${esc(name(p.player))}</th>`).join('')}</tr></thead>
-      <tbody>${players.map((a, i) => `<tr class="rise" style="--i:${i}"><td class="player">${who(a)}</td>${players.map((b) => {
+      <tbody>${players.map((a, i) => `<tr class="${rise()}" style="--i:${i}"><td class="player">${who(a)}</td>${players.map((b) => {
         if (a.player === b.player) return `<td class="self" title="${esc(name(a.player))} overall"><b>${pct(a.wins, a.games)}</b><small>overall</small></td>`;
         const r = pair.get(`${a.player}|${b.player}`);
         if (!r) return '<td class="self">–</td>';
@@ -210,7 +217,7 @@ function renderStats() {
   for (const [id, rows] of [['duos', data.champions.duos], ['trios', data.champions.trios]]) {
     $(id).innerHTML = rows.length
       ? `<thead><tr><th>Champions</th><th>Win</th><th>Games</th></tr></thead>
-        <tbody>${rows.map((r, i) => `<tr class="rise" style="--i:${i}">
+        <tbody>${rows.map((r, i) => `<tr class="${rise()}" style="--i:${i}">
           <td class="combo">${r.champions.map((c) => `<span>${icon(c)} ${esc(c)}</span>`).join('')}</td>
           <td>${pct(r.wins, r.games)}<span class="meter"><span style="--v:${r.wins / r.games}"></span></span></td><td>${r.games}</td>
         </tr>`).join('')}</tbody>`
@@ -221,7 +228,7 @@ function renderStats() {
 
   // Recent games
   $('recent').innerHTML = recent.length
-    ? recent.map((g, i) => `<li class="rise ${g.win ? 'win' : ''}" style="--i:${i}">
+    ? recent.map((g, i) => `<li class="${rise()} ${g.win ? 'win' : ''}" style="--i:${i}">
         <span class="res">${g.placement != null ? `#${g.placement} place` : g.win ? 'Victory' : 'Defeat'}</span>
         <span class="when"><span>${esc(queueName(g.queue))}</span><span>${day(g.start)}, ${mins(g.duration)}</span></span>
         <span class="kda">${g.kills}/${g.deaths}/${g.assists}</span>
@@ -237,7 +244,7 @@ function renderTables() {
   const { players } = data;
   $('players').innerHTML = players.length
     ? `${head('players', PLAYER_COLS)}
-      <tbody>${sortRows('players', PLAYER_COLS, players).map((p, i) => `<tr class="rise" style="--i:${i}">
+      <tbody>${sortRows('players', PLAYER_COLS, players).map((p, i) => `<tr class="${rise()}" style="--i:${i}">
         <td class="player">${who(p)}</td><td>${p.games}</td>
         <td>${pct(p.wins, p.games)}<span class="meter"><span style="--v:${p.games ? p.wins / p.games : 0}"></span></span></td>
         <td>${kda(p.kills, p.deaths, p.assists)}</td><td>${fix(p.kills)} / ${fix(p.deaths)} / ${fix(p.assists)}</td>
@@ -252,7 +259,7 @@ function renderTables() {
   const shareCols = [PLAYER_COLS[0], ...cols.map(([c, label]) => [label, (p) => p[`${c}_share`]])];
   $('shares').innerHTML = players.length
     ? `${head('shares', shareCols)}
-      <tbody>${sortRows('shares', shareCols, players).map((p, i) => `<tr class="rise" style="--i:${i}"><td class="player">${who(p)}</td>${cols.map(([c, , f]) => {
+      <tbody>${sortRows('shares', shareCols, players).map((p, i) => `<tr class="${rise()}" style="--i:${i}"><td class="player">${who(p)}</td>${cols.map(([c, , f]) => {
         const s = p[`${c}_share`];
         return `<td><b>${s == null ? '–' : `${Math.round(s * 100)}%`}</b><small>${f(p[`${c}_avg`])}</small></td>`;
       }).join('')}</tr>`).join('')}</tbody>`
@@ -319,6 +326,8 @@ function moveInk() {
 }
 
 function showTab(next, focus) {
+  // Redraws call this too: only a real tab change fades the pane in.
+  const changed = next !== tab;
   tab = next;
   for (const b of document.querySelectorAll('[role="tab"]')) {
     const on = b.dataset.tab === tab;
@@ -327,7 +336,7 @@ function showTab(next, focus) {
     if (on && focus) b.focus();
     const pane = $(b.getAttribute('aria-controls'));
     pane.hidden = !on;
-    pane.classList.toggle('is-entering', on);
+    pane.classList.toggle('is-entering', on && changed);
   }
   moveInk();
   saveUrl();
@@ -339,7 +348,7 @@ $('queues').addEventListener('click', (e) => {
   queue = b.dataset.q;
   for (const x of $('queues').children) x.setAttribute('aria-pressed', x === b);
   saveUrl();
-  load();
+  load(true);
 });
 
 const tabs = document.querySelector('[role="tablist"]');
@@ -353,7 +362,7 @@ tabs.addEventListener('keydown', (e) => {
   e.preventDefault();
   showTab(TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length], true);
 });
-$('retry').addEventListener('click', load);
+$('retry').addEventListener('click', () => load(true));
 for (const t of ['players', 'shares']) {
   $(t).addEventListener('click', (e) => {
     const b = e.target.closest('.sort');
