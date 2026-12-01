@@ -76,7 +76,17 @@ function sortRows(table, cols, rows) {
   });
 }
 
-const TABS = ['players', 'shares', 'pairs', 'champs', 'recent'];
+const TABS = ['players', 'shares', 'pairs', 'champs', 'roles', 'counters', 'recent'];
+const ROLES = [['TOP', 'Top'], ['JUNGLE', 'Jungle'], ['MIDDLE', 'Mid'], ['BOTTOM', 'Bot'], ['UTILITY', 'Support']];
+const roleName = (r) => ROLES.find(([k]) => k === r)?.[1] ?? r;
+
+/** A win-rate cell tinted around 50%: full strength 25 points out, fading toward the panel when there are few games. */
+function heat(wins, games, title) {
+  const wr = wins / games;
+  const mix = Math.round(Math.min(1, Math.abs(wr - 0.5) / 0.25) * Math.min(1, games / 10) * 55);
+  return `<td style="background: color-mix(in oklab, var(--color-${wr >= 0.5 ? 'win' : 'loss'}) ${mix}%, transparent)"
+    title="${esc(title)}: ${wins} won, ${games - wins} lost"><b>${pct(wins, games)}</b><small>${games} games</small></td>`;
+}
 const params = new URLSearchParams(location.search);
 let queue = params.get('queue') ?? '';
 let tab = TABS.includes(params.get('tab')) ? params.get('tab') : 'players';
@@ -183,12 +193,7 @@ function renderStats() {
     ? `<span>${t.wins} won</span><span>${t.games - t.wins} lost</span><span>${t.games} games</span>`
     : '<span>No team games yet</span>';
 
-  // Form: one W/L chip per game, newest on the right.
-  $('form').innerHTML = [...recent].reverse().map((g, i) => {
-    const res = g.placement != null ? `#${g.placement}` : g.win ? 'Victory' : 'Defeat';
-    const tip = `${res}, ${queueName(g.queue)}, ${day(g.start)}, ${g.kills}/${g.deaths}/${g.assists}`;
-    return `<li tabindex="0" class="${g.win ? 'win' : 'loss'}${motion ? ' pop' : ''}" style="--i:${i}" data-tip="${esc(tip)}" aria-label="${esc(tip)}">${g.win ? 'W' : 'L'}</li>`;
-  }).join('');
+  renderForm();
   const run = recent.findIndex((g) => g.win !== recent[0]?.win);
   const n = run === -1 ? recent.length : run;
   $('streak').className = `streak ${recent[0]?.win ? 'is-win' : 'is-loss'}`;
@@ -221,14 +226,37 @@ function renderStats() {
       <tbody>${players.map((a, i) => `<tr class="${rise()}" style="--i:${i}"><td class="player">${who(a)}</td>${players.map((b) => {
         if (a.player === b.player) return `<td class="self" title="${esc(name(a.player))} overall"><b>${pct(a.wins, a.games)}</b><small>overall</small></td>`;
         const r = pair.get(`${a.player}|${b.player}`);
-        if (!r) return '<td class="self">–</td>';
-        const wr = r.wins / r.games;
-        // Diverging around 50%, full strength 25 points out; fades toward the panel when there are few games.
-        const mix = Math.round(Math.min(1, Math.abs(wr - 0.5) / 0.25) * Math.min(1, r.games / 10) * 55);
-        return `<td style="background: color-mix(in oklab, var(--color-${wr >= 0.5 ? 'win' : 'loss'}) ${mix}%, transparent)"
-          title="${esc(name(a.player))} and ${esc(name(b.player))}: ${r.wins} won, ${r.games - r.wins} lost"><b>${pct(r.wins, r.games)}</b><small>${r.games} games</small></td>`;
+        return r ? heat(r.wins, r.games, `${name(a.player)} and ${name(b.player)}`) : '<td class="self">–</td>';
       }).join('')}</tr>`).join('')}</tbody>`
     : '';
+
+  // Roles: one row per player, a dash for a role they haven't played.
+  const role = new Map(data.roles.map((r) => [`${r.player}|${r.role}`, r]));
+  $('roles').innerHTML = players.length
+    ? `<thead><tr><th></th>${ROLES.map(([, label]) => `<th>${label}</th>`).join('')}</tr></thead>
+      <tbody>${players.map((p, i) => `<tr class="${rise()}" style="--i:${i}"><td class="player">${who(p)}</td>${ROLES.map(([k, label]) => {
+        const r = role.get(`${p.player}|${k}`);
+        return r ? heat(r.wins, r.games, `${name(p.player)} in ${label}`) : '<td class="self">–</td>';
+      }).join('')}</tr>`).join('')}</tbody>`
+    : '';
+
+  // Counters: grouped tables name the group (role or player) on its first row only.
+  const counterTable = (id, rows, group, label) => {
+    $(id).innerHTML = rows.length
+      ? `<thead><tr>${group ? `<th>${group}</th>` : ''}<th>Enemy champion</th><th>Win</th><th>Games</th></tr></thead>
+        <tbody>${rows.map((r, i) => `<tr class="${rise()}" style="--i:${i}">
+          ${group ? `<td class="player">${r.k !== rows[i - 1]?.k ? label(r.k) : ''}</td>` : ''}
+          <td class="combo"><span>${icon(r.champion)} ${esc(r.champion)}</span></td>
+          <td>${pct(r.wins, r.games)}<span class="meter"><span style="--v:${r.wins / r.games}"></span></span></td><td>${r.games}</td>
+        </tr>`).join('')}</tbody>`
+      : '<tbody><tr><td class="empty">No champion beats us that often here yet.</td></tr></tbody>';
+  };
+  const { counters } = data;
+  const byRole = ROLES.flatMap(([k]) => counters.roles.filter((r) => r.k === k));
+  const byPlayer = players.flatMap((p) => counters.players.filter((r) => r.k === p.player));
+  counterTable('counters-team', counters.team);
+  counterTable('counters-roles', byRole, 'Role', (k) => esc(roleName(k)));
+  counterTable('counters-players', byPlayer, 'Player', (k) => who(players.find((p) => p.player === k)));
 
   // Champion synergies
   for (const [id, rows] of [['duos', data.champions.duos], ['trios', data.champions.trios]]) {
@@ -282,6 +310,30 @@ function renderTables() {
       }).join('')}</tr>`).join('')}</tbody>`
     : '';
 
+}
+
+/** Form: a line that steps up for each win and down for each loss, oldest game on the left. */
+function renderForm(animate = motion) {
+  const plot = $('form');
+  const games = [...data.recent].reverse();
+  const W = plot.clientWidth, H = 96, P = 7;
+  if (!W) return;
+  let run = 0;
+  const pts = [0, ...games.map((g) => (run += g.win ? 1 : -1))];
+  const top = Math.max(1, ...pts.map(Math.abs));
+  const x = (i) => P + (i / Math.max(pts.length - 1, 1)) * (W - 2 * P);
+  const y = (v) => H / 2 - (v / top) * (H / 2 - P);
+  const wins = games.filter((g) => g.win).length;
+  plot.innerHTML = games.length
+    ? `<svg class="${animate ? 'draw' : ''}" width="${W}" height="${H}" role="img" aria-label="Last ${games.length} games: ${wins} won, ${games.length - wins} lost, ending ${signed(run)}.">
+      <line class="zero" x1="${P}" x2="${W - P}" y1="${y(0)}" y2="${y(0)}"/>
+      <polyline class="line" points="${pts.map((v, i) => `${x(i)},${y(v)}`).join(' ')}"/>
+      ${games.map((g, i) => {
+        const res = g.placement != null ? `#${g.placement}` : g.win ? 'Victory' : 'Defeat';
+        return `<circle class="${g.win ? 'win' : 'loss'}" cx="${x(i + 1)}" cy="${y(pts[i + 1])}" r="5"><title>${esc(`${res}, ${queueName(g.queue)}, ${day(g.start)}, ${g.kills}/${g.deaths}/${g.assists}`)}</title></circle>`;
+      }).join('')}
+    </svg>`
+    : '<p class="empty">No team games here yet.</p>';
 }
 
 /** Cumulative LP over the last 30 days: a stepped line, since LP only moves when a game ends. */
@@ -394,7 +446,7 @@ for (const t of ['players', 'shares']) {
 }
 for (const pane of document.querySelectorAll('.pane')) pane.addEventListener('animationend', (e) => e.target === pane && pane.classList.remove('is-entering'));
 
-addEventListener('resize', () => { moveInk(); if (data) renderLp(); });
+addEventListener('resize', () => { moveInk(); if (data) { renderLp(); renderForm(false); } });
 document.fonts?.ready.then(moveInk);
 addEventListener('scroll', () => $('bar').classList.toggle('is-scrolled', scrollY > 4), { passive: true });
 

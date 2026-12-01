@@ -43,7 +43,7 @@
         </div>
         <div class="form">
           <div class="form__head"><h2 class="label">Last games, newest on the right</h2><p id="streak" class="streak"></p></div>
-          <ol id="form" class="form__chips" aria-label="Recent results"></ol>
+          <div id="form" class="form__plot"></div>
         </div>
         <dl id="figs" class="figs"></dl>
       </section>
@@ -63,6 +63,8 @@
           <button role="tab" id="tab-shares" aria-controls="panel-shares" data-tab="shares">Team %</button>
           <button role="tab" id="tab-pairs" aria-controls="panel-pairs" data-tab="pairs">Player synergies</button>
           <button role="tab" id="tab-champs" aria-controls="panel-champs" data-tab="champs">Champion synergies</button>
+          <button role="tab" id="tab-roles" aria-controls="panel-roles" data-tab="roles">Roles</button>
+          <button role="tab" id="tab-counters" aria-controls="panel-counters" data-tab="counters">Counters</button>
           <button role="tab" id="tab-recent" aria-controls="panel-recent" data-tab="recent">Recent games</button>
           <span class="tabs__ink" id="ink" aria-hidden="true"></span>
         </div>
@@ -89,6 +91,18 @@
           <div class="combos">
             <div><h3 class="label">Best duos</h3><div class="scroll"><table id="duos"></table></div></div>
             <div><h3 class="label">Best trios</h3><div class="scroll"><table id="trios"></table></div></div>
+          </div>
+        </div>
+        <div role="tabpanel" id="panel-roles" aria-labelledby="tab-roles" class="pane" hidden>
+          <p class="note">Win rate in each role, Summoner’s Rift games only. A dash means they haven’t played it here.</p>
+          <div class="scroll"><table id="roles" class="pairs"></table></div>
+        </div>
+        <div role="tabpanel" id="panel-counters" aria-labelledby="tab-counters" class="pane" hidden>
+          <p class="note">Enemy champions we beat less than half the time, worst first. The team list needs 3 games against a champion; by role and by player count only the lane opponent and need 2.</p>
+          <div class="combos">
+            <div><h3 class="label">Team’s worst counters</h3><div class="scroll"><table id="counters-team"></table></div></div>
+            <div><h3 class="label">By role</h3><div class="scroll"><table id="counters-roles"></table></div></div>
+            <div><h3 class="label">By player</h3><div class="scroll"><table id="counters-players"></table></div></div>
           </div>
         </div>
         <div role="tabpanel" id="panel-recent" aria-labelledby="tab-recent" class="pane" hidden>

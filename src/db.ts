@@ -29,21 +29,32 @@ const SCHEMA = `
     player   TEXT NOT NULL,      -- Riot ID as listed in PLAYERS
     team     TEXT NOT NULL,
     champion TEXT NOT NULL,
+    role     TEXT,               -- TOP, JUNGLE, MIDDLE, BOTTOM, UTILITY; null outside Summoner's Rift
     icon     INTEGER,            -- summoner icon at the time of the game
     kills INTEGER, deaths INTEGER, assists INTEGER, damage INTEGER, gold INTEGER, cs INTEGER, vision INTEGER,
     taken INTEGER, obj_damage INTEGER, tower_damage INTEGER,
     wards_placed INTEGER, wards_killed INTEGER, control_wards INTEGER,
     PRIMARY KEY (match_id, player)
   );
+  -- The champions each of our teams played against.
+  CREATE TABLE IF NOT EXISTS foes (
+    match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    team     TEXT NOT NULL,      -- our team they faced
+    champion TEXT NOT NULL,
+    role     TEXT
+  );
+  CREATE INDEX IF NOT EXISTS foes_match ON foes(match_id, team);
   CREATE INDEX IF NOT EXISTS matches_start ON matches(start);
   -- LP a player gained or lost over 5-stack ranked games, credited at the sync pass that saw it.
   CREATE TABLE IF NOT EXISTS lp (player TEXT NOT NULL, queue_type TEXT NOT NULL, at INTEGER NOT NULL, gain INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS lp_at ON lp(at);
 `;
 
-// Bump when SCHEMA changes. The database is only a copy of Riot's data, so an
+// Bump when SCHEMA changes. The match data is only a copy of Riot's, so an
 // old one is dropped and re-synced instead of migrated.
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
+// From this version on, lp and state keep their shape, so a bump keeps the LP history Riot can't give back.
+const LP_KEPT_FROM = 3;
 
 /** Columns each player has a share of their team's total in. */
 const SHARES = ['kills', 'damage', 'taken', 'gold', 'cs', 'obj_damage', 'tower_damage', 'wards_placed', 'wards_killed', 'control_wards', 'vision'];
@@ -56,7 +67,10 @@ export function openDb(path: string): Db {
   if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
   const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
   if (user_version !== SCHEMA_VERSION) {
-    db.exec('DROP TABLE IF EXISTS lp; DROP TABLE IF EXISTS stats; DROP TABLE IF EXISTS teams; DROP TABLE IF EXISTS matches; DROP TABLE IF EXISTS seen; DROP TABLE IF EXISTS state;');
+    db.exec('DROP TABLE IF EXISTS foes; DROP TABLE IF EXISTS stats; DROP TABLE IF EXISTS teams; DROP TABLE IF EXISTS matches; DROP TABLE IF EXISTS seen;');
+    // Clearing the cursor makes the next pass backfill every match again.
+    if (user_version >= LP_KEPT_FROM) db.exec("DELETE FROM state WHERE key = 'cursor'");
+    else db.exec('DROP TABLE IF EXISTS lp; DROP TABLE IF EXISTS state;');
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   }
   db.exec(SCHEMA);
@@ -119,11 +133,13 @@ export function saveMatch(db: Db, matchId: string, ex: Extracted | null) {
       for (const t of ex.teams) {
         team.run(matchId, t.team, t.win, t.placement, t.kills, t.deaths, t.assists, t.damage, t.gold, t.towers, t.dragons, t.barons);
       }
-      const stat = db.prepare(`INSERT INTO stats (match_id, player, team, champion, icon, kills, deaths, assists, damage, gold, cs, vision,
+      const stat = db.prepare(`INSERT INTO stats (match_id, player, team, champion, role, icon, kills, deaths, assists, damage, gold, cs, vision,
           taken, obj_damage, tower_damage, wards_placed, wards_killed, control_wards)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      const foe = db.prepare('INSERT INTO foes (match_id, team, champion, role) VALUES (?, ?, ?, ?)');
+      for (const f of ex.foes) foe.run(matchId, f.team, f.champion, f.role);
       for (const r of ex.rows) {
-        stat.run(matchId, r.player, r.team, r.champion, r.icon, r.kills, r.deaths, r.assists, r.damage, r.gold, r.cs, r.vision,
+        stat.run(matchId, r.player, r.team, r.champion, r.role, r.icon, r.kills, r.deaths, r.assists, r.damage, r.gold, r.cs, r.vision,
           r.taken, r.objDamage, r.towerDamage, r.wardsPlaced, r.wardsKilled, r.controlWards);
       }
     }
@@ -187,10 +203,25 @@ export function stats(db: Db, queue: number | null) {
       });
   };
   const champions = { duos: combo(2), trios: combo(3) };
+  const roles = db.prepare(`
+    SELECT s.player, s.role, COUNT(*) games, SUM(t.win) wins
+    FROM stats s JOIN matches m ON m.id = s.match_id JOIN teams t ON t.match_id = s.match_id AND t.team = s.team
+    ${where} AND s.role IS NOT NULL GROUP BY s.player, s.role`).all(...q);
+  // Counters: enemy champions we lost to more than we beat, worst first. `by` groups them (one key for the whole team),
+  // `lane` keeps only the champion in the same role as the listed player.
+  const counters = (by: string, lane: boolean, min: number, top: number) => db.prepare(`
+    SELECT k, champion, games, wins FROM (
+      SELECT ${by} k, f.champion, COUNT(*) games, SUM(t.win) wins,
+        ROW_NUMBER() OVER (PARTITION BY ${by} ORDER BY SUM(t.win) * 1.0 / COUNT(*), COUNT(*) DESC, f.champion) n
+      FROM ${lane ? 'stats s JOIN foes f ON f.match_id = s.match_id AND f.team = s.team AND f.role = s.role' : 'foes f'}
+      JOIN teams t ON t.match_id = f.match_id AND t.team = f.team JOIN matches m ON m.id = f.match_id
+      ${where} GROUP BY ${by}, f.champion HAVING games >= ${min} AND wins * 2 < games
+    ) WHERE n <= ${top} ORDER BY k, n`).all(...q);
+  const counter = { team: counters("''", false, 3, 8), roles: counters('s.role', true, 2, 3), players: counters('s.player', true, 2, 3) };
   // Every mode's ranked LP, so not filtered by queue: one point per sync pass that credited any.
   const lp = db.prepare('SELECT at, SUM(gain) gain FROM lp WHERE at >= ? GROUP BY at ORDER BY at').all(Date.now() - 30 * 86_400_000);
   const queues = db.prepare(`
     SELECT m.queue_id queue, COUNT(*) games FROM teams t JOIN matches m ON m.id = t.match_id
     GROUP BY m.queue_id ORDER BY games DESC`).all();
-  return { team, players, pairs, recent, queues, champions, lp };
+  return { team, players, pairs, recent, queues, champions, lp, roles, counters: counter };
 }

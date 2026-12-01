@@ -7,6 +7,8 @@ export interface Participant {
   placement?: number;
   win: boolean;
   championName: string;
+  /** TOP, JUNGLE, MIDDLE, BOTTOM or UTILITY; empty outside Summoner's Rift. */
+  teamPosition?: string;
   profileIcon: number;
   kills: number;
   deaths: number;
@@ -55,6 +57,7 @@ export interface StatRow {
   player: string;
   team: string;
   champion: string;
+  role: string | null;
   icon: number;
   kills: number;
   deaths: number;
@@ -78,6 +81,8 @@ export interface Extracted {
   duration: number;
   teams: TeamRow[];
   rows: StatRow[];
+  /** Everyone each of our teams played against, for the counters. */
+  foes: { team: string; champion: string; role: string | null }[];
 }
 
 const ARENA_MAP = 30;
@@ -102,6 +107,7 @@ export function extract(match: Match, players: Map<string, string>): Extracted |
 
   const teams: TeamRow[] = [];
   const rows: StatRow[] = [];
+  const foes: Extracted['foes'] = [];
   for (const [team, members] of groups) {
     if (members.length < 2 || !members.every((p) => players.has(p.puuid))) continue;
     const obj = arena ? undefined : info.teams.find((t) => t.teamId === members[0].teamId)?.objectives;
@@ -125,6 +131,7 @@ export function extract(match: Match, players: Map<string, string>): Extracted |
         player: players.get(p.puuid)!,
         team,
         champion: p.championName,
+        role: p.teamPosition || null,
         icon: p.profileIcon,
         kills: p.kills,
         deaths: p.deaths,
@@ -141,6 +148,7 @@ export function extract(match: Match, players: Map<string, string>): Extracted |
         controlWards: p.visionWardsBoughtInGame,
       });
     }
+    for (const p of ps) if (!members.includes(p)) foes.push({ team, champion: p.championName, role: p.teamPosition || null });
   }
   if (!teams.length) return null;
   return {
@@ -150,5 +158,6 @@ export function extract(match: Match, players: Map<string, string>): Extracted |
     duration: info.gameDuration,
     teams,
     rows,
+    foes,
   };
 }

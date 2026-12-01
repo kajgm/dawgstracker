@@ -152,3 +152,58 @@ test('LP: 5-stack ranked games are counted by when they ended, gains summed per 
   resetIfPlayersChanged(db, ['B#NA1']);
   assert.equal(stats(db, null).lp.length, 0);
 });
+
+test('roles and counters: win rate per role, worst enemy champions overall, per lane and per player', () => {
+  const db = openDb(':memory:');
+  resetIfPlayersChanged(db, ['A#NA1']);
+  const POS = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
+  // a to e play top to support against x1..x5 in the same order; `foes` names the enemy champions.
+  const game = (n: number, win: boolean, foes: string[], swap = false) => {
+    const m = sr(['a', 'b', 'c', 'd', 'e']);
+    m.metadata.matchId = `NA1_${n}`;
+    m.info.participants.forEach((x, i) => {
+      x.teamPosition = POS[i % 5];
+      x.win = x.teamId === 100 ? win : !win;
+      if (x.teamId === 200) x.championName = foes[i % 5];
+    });
+    if (swap) [m.info.participants[0].teamPosition, m.info.participants[2].teamPosition] = ['MIDDLE', 'TOP']; // a and c swap lanes
+    saveMatch(db, `NA1_${n}`, extract(m, us));
+  };
+  game(1, false, ['Darius', 'Lee', 'Zed', 'Jinx', 'Thresh']);
+  game(2, false, ['Darius', 'Vi', 'Yasuo', 'Ashe', 'Leona']);
+  game(3, true, ['Darius', 'Vi', 'Zed', 'Ashe', 'Thresh']);
+  game(4, true, ['Garen', 'Vi', 'Zed', 'Jinx', 'Thresh'], true);
+  const s = stats(db, null);
+  const role = (p: string, r: string) => s.roles.find((x) => x.player === p && x.role === r);
+  assert.deepEqual({ ...role('A#NA1', 'TOP') }, { player: 'A#NA1', role: 'TOP', games: 3, wins: 1 });
+  assert.deepEqual({ ...role('A#NA1', 'MIDDLE') }, { player: 'A#NA1', role: 'MIDDLE', games: 1, wins: 1 });
+  assert.equal(role('A#NA1', 'JUNGLE'), undefined);
+  // Darius: 1 win in 3, the only champion under half with 3 games.
+  assert.deepEqual(s.counters.team.map((r) => ({ ...r })), [{ k: '', champion: 'Darius', games: 3, wins: 1 }]);
+  // Top lane: Darius 1/3. Zed is 2/3 at mid (a beat him once there), so not a counter.
+  assert.deepEqual(s.counters.roles.filter((r) => r.k === 'TOP').map((r) => r.champion), ['Darius']);
+  assert.equal(s.counters.roles.some((r) => r.champion === 'Zed'), false);
+  // Per player: only the lane opponent counts, so A's Darius games are 3 and C never faced him.
+  assert.deepEqual(s.counters.players.filter((r) => r.k === 'A#NA1').map((r) => ({ ...r })), [{ k: 'A#NA1', champion: 'Darius', games: 3, wins: 1 }]);
+  assert.equal(s.counters.players.some((r) => r.k === 'C#NA1' && r.champion === 'Darius'), false);
+  // ARAM has no roles.
+  saveMatch(db, 'NA1_9', extract(match([...['a', 'b', 'c', 'd', 'e'].map((x) => p(x, 100, { teamPosition: '' })), ...['x1', 'x2'].map((x) => p(x, 200))], 450, 12), us));
+  assert.equal(stats(db, 450).roles.length, 0);
+});
+
+test('a schema bump from version 3 keeps the LP history and re-syncs the matches', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'dawgs-')), 'v3.db');
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE seen (match_id TEXT PRIMARY KEY, qualifies INTEGER NOT NULL);
+    CREATE TABLE lp (player TEXT NOT NULL, queue_type TEXT NOT NULL, at INTEGER NOT NULL, gain INTEGER NOT NULL);
+    INSERT INTO state VALUES ('cursor', '123'), ('players', 'A#NA1'); INSERT INTO seen VALUES ('NA1_9', 1);
+    INSERT INTO lp VALUES ('A#NA1', 'RANKED_FLEX_SR', ${Date.now()}, 20); PRAGMA user_version = 3;`);
+  old.close();
+  const db = openDb(file);
+  assert.equal(isSeen(db, 'NA1_9'), false);
+  assert.equal(stats(db, null).lp.length, 1);
+  assert.equal(resetIfPlayersChanged(db, ['A#NA1']), false); // same list: no wipe
+  assert.equal(stats(db, null).lp.length, 1);
+  assert.equal(db.prepare("SELECT 1 FROM state WHERE key = 'cursor'").get(), undefined);
+  db.close();
+});
