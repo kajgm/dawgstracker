@@ -217,7 +217,7 @@ export function stats(db: Db, queue: number | null) {
       JOIN teams t ON t.match_id = f.match_id AND t.team = f.team JOIN matches m ON m.id = f.match_id
       ${where} GROUP BY ${by}, f.champion HAVING games >= ${min} AND wins * 2 < games
     ) WHERE n <= ${top} ORDER BY k, n`).all(...q);
-  const counter = { team: counters("''", false, 3, 8), roles: counters('s.role', true, 2, 3), players: counters('s.player', true, 2, 3) };
+  const counter = { team: counters("''", false, 3, 8), roles: counters('s.role', true, 2, 5), players: counters('s.player', true, 2, 3) };
   // Every mode's ranked LP, so not filtered by queue: one point per sync pass that credited any.
   const lp = db.prepare('SELECT at, SUM(gain) gain FROM lp WHERE at >= ? GROUP BY at ORDER BY at').all(Date.now() - 30 * 86_400_000);
   const queues = db.prepare(`
