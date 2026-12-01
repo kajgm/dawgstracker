@@ -98,12 +98,12 @@
           <div class="scroll"><table id="roles" class="pairs"></table></div>
         </div>
         <div role="tabpanel" id="panel-counters" aria-labelledby="tab-counters" class="pane" hidden>
-          <p class="note">Enemy champions we beat less than half the time, worst first. The team list needs 3 games against a champion; by role and by player count only the lane opponent and need 2.</p>
-          <div class="combos">
-            <div><h3 class="label">Team’s worst counters</h3><div class="scroll"><table id="counters-team"></table></div></div>
-            <div><h3 class="label">By role</h3><div class="scroll"><table id="counters-roles"></table></div></div>
-            <div><h3 class="label">By player</h3><div class="scroll"><table id="counters-players"></table></div></div>
-          </div>
+          <nav id="counter-views" class="seg seg--sub" aria-label="Counters for">
+            <button type="button" data-view="team" aria-pressed="true">Team &amp; roles</button>
+            <button type="button" data-view="players" aria-pressed="false">By player</button>
+          </nav>
+          <p id="counters-note" class="note"></p>
+          <div id="counters" class="cards"></div>
         </div>
         <div role="tabpanel" id="panel-recent" aria-labelledby="tab-recent" class="pane" hidden>
           <ol id="recent" class="recent"></ol>

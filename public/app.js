@@ -97,6 +97,7 @@ function saveUrl() {
   const p = new URLSearchParams();
   if (queue) p.set('queue', queue);
   if (tab !== 'players') p.set('tab', tab);
+  if (tab === 'counters' && counterView !== 'team') p.set('view', counterView);
   history.replaceState(null, '', p.size ? `?${p}` : location.pathname);
 }
 
@@ -240,23 +241,7 @@ function renderStats() {
       }).join('')}</tr>`).join('')}</tbody>`
     : '';
 
-  // Counters: grouped tables name the group (role or player) on its first row only.
-  const counterTable = (id, rows, group, label) => {
-    $(id).innerHTML = rows.length
-      ? `<thead><tr>${group ? `<th>${group}</th>` : ''}<th>Enemy champion</th><th>Win</th><th>Games</th></tr></thead>
-        <tbody>${rows.map((r, i) => `<tr class="${rise()}" style="--i:${i}">
-          ${group ? `<td class="player">${r.k !== rows[i - 1]?.k ? label(r.k) : ''}</td>` : ''}
-          <td class="combo"><span>${icon(r.champion)} ${esc(r.champion)}</span></td>
-          <td>${pct(r.wins, r.games)}<span class="meter"><span style="--v:${r.wins / r.games}"></span></span></td><td>${r.games}</td>
-        </tr>`).join('')}</tbody>`
-      : '<tbody><tr><td class="empty">No champion beats us that often here yet.</td></tr></tbody>';
-  };
-  const { counters } = data;
-  const byRole = ROLES.flatMap(([k]) => counters.roles.filter((r) => r.k === k));
-  const byPlayer = players.flatMap((p) => counters.players.filter((r) => r.k === p.player));
-  counterTable('counters-team', counters.team);
-  counterTable('counters-roles', byRole, 'Role', (k) => esc(roleName(k)));
-  counterTable('counters-players', byPlayer, 'Player', (k) => who(players.find((p) => p.player === k)));
+  renderCounters();
 
   // Champion synergies
   for (const [id, rows] of [['duos', data.champions.duos], ['trios', data.champions.trios]]) {
@@ -310,6 +295,31 @@ function renderTables() {
       }).join('')}</tr>`).join('')}</tbody>`
     : '';
 
+}
+
+/** Counters: two views (team and roles together, or by player), picked in the row of buttons above the cards. */
+let counterView = params.get('view') === 'players' ? 'players' : 'team';
+const COUNTER_NOTES = {
+  team: 'Enemy champions we beat less than half the time, worst first. The team card needs 3 games against a champion; each role card counts only the lane opponent and needs 2.',
+  players: 'The lane opponents each player beats least, worst first. Needs 2 games against a champion.',
+};
+function renderCounters() {
+  const { counters, players, roles } = data;
+  const mainRole = (p) => roles.filter((r) => r.player === p).sort((a, b) => b.games - a.games)[0]?.role;
+  // One card per group: [heading html, side label, rows, wide]. The team card spans the row, its champions in columns.
+  const cards = {
+    team: [['Whole team', 'any enemy', counters.team, true], ...ROLES.map(([k, label]) => [esc(label), 'lane opponent', counters.roles.filter((r) => r.k === k)])],
+    players: players.map((p) => [who(p), mainRole(p.player) ? `mostly ${roleName(mainRole(p.player))}` : '', counters.players.filter((r) => r.k === p.player)]),
+  }[counterView];
+  for (const b of $('counter-views').children) b.setAttribute('aria-pressed', b.dataset.view === counterView);
+  $('counters-note').textContent = COUNTER_NOTES[counterView];
+  $('counters').innerHTML = cards.map(([title, side, rows, wide], i) => `<div class="card${wide ? ' card--wide' : ''} ${rise()}" style="--i:${i}">
+    <h3>${title}<small>${esc(side)}</small></h3>
+    ${rows.length
+      ? `<ol>${rows.map((r) => `<li title="${esc(r.champion)}: ${r.wins} won, ${r.games - r.wins} lost">${icon(r.champion)}<b>${esc(r.champion)}</b>
+          <em>${pct(r.wins, r.games)}</em><span class="meter"><span style="--v:${r.wins / r.games}"></span></span><small>${r.games} games</small></li>`).join('')}</ol>`
+      : '<p class="none">No champion beats us that often yet.</p>'}
+  </div>`).join('');
 }
 
 /** Form: a line that steps up for each win and down for each loss, oldest game on the left. */
@@ -432,6 +442,13 @@ tabs.addEventListener('keydown', (e) => {
   showTab(TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length], true);
 });
 $('retry').addEventListener('click', () => load(true));
+$('counter-views').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.dataset.view === counterView) return;
+  counterView = b.dataset.view;
+  saveUrl();
+  if (data) renderCounters();
+});
 for (const t of ['players', 'shares']) {
   $(t).addEventListener('click', (e) => {
     const b = e.target.closest('.sort');
