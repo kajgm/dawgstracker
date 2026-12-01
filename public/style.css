@@ -61,6 +61,15 @@ main { padding-block: var(--space-lg) var(--space-2xl); display: grid; gap: var(
 .meter { display: block; height: 2px; background: var(--color-rule-2); overflow: hidden; }
 .meter > span { display: block; height: 100%; background: var(--color-accent); transform-origin: left; transform: scaleX(var(--v, 0)); transition: transform var(--dur-long) var(--ease-out); }
 .sync .meter { width: 160px; margin: var(--space-2xs) 0 0 auto; }
+/* Syncing: a turning ring before the line, and a sliding bar until the match count is known. */
+.sync.is-syncing #sync::before {
+  content: ''; display: inline-block; width: 0.8em; height: 0.8em; margin-right: var(--space-xs); vertical-align: -0.08em;
+  border: 2px solid var(--color-rule-2); border-top-color: var(--color-accent); border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(1turn); } }
+.meter.is-indeterminate > span { width: 40%; transform: none; animation: slide 1.2s var(--ease-in-out) infinite; }
+@keyframes slide { from { translate: -100% 0; } to { translate: 250% 0; } }
 
 /* Summary well: the headline figure, the form strip, the averages */
 .summary {

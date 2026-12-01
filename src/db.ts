@@ -88,18 +88,19 @@ export function isSeen(db: Db, matchId: string): boolean {
 
 /** The player list decides what qualifies, so a new list starts from scratch. */
 export function resetIfPlayersChanged(db: Db, players: string[]): boolean {
-  const key = [...players].map((p) => p.toLowerCase()).sort().join(',');
+  // Case counts: stats are stored under the ID as written, so a case-only edit must re-sync too.
+  const key = [...players].sort().join(',');
   if (getState(db, 'players') === key) return false;
   db.exec('DELETE FROM lp; DELETE FROM stats; DELETE FROM teams; DELETE FROM matches; DELETE FROM seen; DELETE FROM state;');
   setState(db, 'players', key);
   return true;
 }
 
-/** Our 5-stack ranked games (Flex, Ranked 5s) a player finished in (from, to]. */
-export function stackedRanked(db: Db, player: string, from: number, to: number): number {
+/** Our 5-stack games in one ranked queue a player finished in (from, to]. */
+export function stackedRanked(db: Db, player: string, queue: number, from: number, to: number): number {
   return (db.prepare(`SELECT COUNT(*) n FROM stats s JOIN matches m ON m.id = s.match_id
-    WHERE s.player = ? AND m.queue_id IN (440, 710) AND m.start + m.duration * 1000 > ? AND m.start + m.duration * 1000 <= ?`)
-    .get(player, from, to) as { n: number }).n;
+    WHERE s.player = ? AND m.queue_id = ? AND m.start + m.duration * 1000 > ? AND m.start + m.duration * 1000 <= ?`)
+    .get(player, queue, from, to) as { n: number }).n;
 }
 
 export function saveGain(db: Db, player: string, queueType: string, at: number, gain: number) {

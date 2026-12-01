@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { credit, isTeamLadder, ladder } from '../src/lp.ts';
+import { credit, LADDER_QUEUE, ladder } from '../src/lp.ts';
 
 test('ladder counts LP across divisions and tiers', () => {
   assert.equal(ladder({ tier: 'IRON', rank: 'IV', leaguePoints: 0 }), 0);
@@ -12,9 +12,9 @@ test('ladder counts LP across divisions and tiers', () => {
 });
 
 test('only team ladders count', () => {
-  assert.equal(isTeamLadder('RANKED_FLEX_SR'), true);
-  assert.equal(isTeamLadder('RANKED_SOLO_5x5'), false);
-  assert.equal(isTeamLadder('RANKED_TFT_DOUBLE_UP'), false);
+  assert.equal(LADDER_QUEUE.RANKED_FLEX_SR, 440);
+  assert.equal(LADDER_QUEUE.RANKED_SOLO_5x5, undefined);
+  assert.equal(LADDER_QUEUE.RANKED_TFT_DOUBLE_UP, undefined);
 });
 
 test('LP is credited only when every game in between was a 5-stack game', () => {

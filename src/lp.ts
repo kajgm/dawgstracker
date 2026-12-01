@@ -30,8 +30,9 @@ export function ladder(e: Pick<LeagueEntry, 'tier' | 'rank' | 'leaguePoints'>): 
   return d === -1 ? null : t * 400 + d * 100 + e.leaguePoints;
 }
 
-/** Queues that hold a 5-stack's LP: everything but solo queue (a 5-stack can't play it) and TFT. */
-export const isTeamLadder = (queueType: string) => queueType !== 'RANKED_SOLO_5x5' && !queueType.includes('TFT');
+/** The ladders a 5-stack earns LP on, and the match queue that feeds each. Any other ladder is ignored. */
+// RANKED_PREMADE_5x5 is Ranked 5s' name per community reports; if Riot names it otherwise, that ladder is just skipped.
+export const LADDER_QUEUE: Record<string, number> = { RANKED_FLEX_SR: 440, RANKED_PREMADE_5x5: 710 };
 
 // A game can reach the match API a few minutes after its LP changes; hold the old reading this long before giving up.
 const SETTLE_MS = 2 * 3600_000;
