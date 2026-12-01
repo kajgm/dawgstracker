@@ -193,7 +193,9 @@ th[aria-sort='ascending'] .sort::after { content: '↑'; }
 .pairs td b { display: block; font-weight: 500; }
 .pairs td small { color: var(--color-muted); font-size: var(--text-xs); }
 .pairs td.self { color: var(--color-muted); }
-.pairs tbody tr:hover, .pairs tbody tr:hover td:first-child { background: none; }
+.pairs tbody tr:hover { background: none; }
+/* The sticky name cell stays opaque on hover, or cells scrolled under it show through. */
+.pairs tbody tr:hover td:first-child { background: var(--color-paper-2); }
 .legend { margin: var(--space-sm) 0 0; }
 .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin: 0 var(--space-2xs) 0 var(--space-sm); }
 .sw:first-child { margin-left: 0; }
