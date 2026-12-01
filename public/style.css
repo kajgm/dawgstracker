@@ -128,9 +128,9 @@ main { padding-block: var(--space-lg) var(--space-2xl); display: grid; gap: var(
 /* Champion synergies: duos and trios side by side, stacked on narrow screens. */
 .combos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--space-lg); }
 .combos h3 { margin-bottom: var(--space-xs); }
-td.combo { font-weight: 500; color: var(--color-ink); }
-td.combo span { display: inline-flex; align-items: center; gap: var(--space-2xs); }
-td.combo span + span { margin-left: var(--space-sm); }
+/* Champions wrap onto a second line when the cell is narrow; an icon never leaves its name. */
+td.combo { font-weight: 500; color: var(--color-ink); white-space: normal; }
+td.combo span { display: inline-flex; align-items: center; gap: var(--space-2xs); white-space: nowrap; margin: var(--space-3xs) var(--space-sm) var(--space-3xs) 0; }
 
 .panel { background: var(--color-paper-2); color: var(--color-ink); box-shadow: var(--shadow-card); border-radius: var(--radius-card); min-width: 0; }
 .tabs { position: relative; display: flex; gap: var(--space-2xs); padding: 0 var(--space-md); border-bottom: var(--rule-hair) solid var(--color-rule); overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
@@ -274,7 +274,10 @@ body.is-loading:not(.is-booting) main > section { opacity: 0.55; }
   .bar__in { flex-wrap: wrap; gap: var(--space-sm) var(--space-md); padding-block: var(--space-sm) var(--space-xs); }
   /* Smaller dog on phones, so it stays clear of the mode row beneath the name. */
   .wordmark__dog { height: 46px; }
-  .seg { order: 3; flex-basis: 100%; }
+  /* Every mode stays visible: the pills wrap, and the taller bar scrolls away instead of pinning to the top. */
+  .bar { position: static; }
+  .seg { order: 3; flex-basis: 100%; flex-wrap: wrap; overflow: visible; padding-bottom: var(--space-2xs); }
+  .seg button { min-height: 32px; padding: 0 var(--space-xs); }
   .recent li { grid-template-columns: 96px minmax(0, 1fr) 64px; }
   .roster { grid-column: 1 / -1; }
 }
