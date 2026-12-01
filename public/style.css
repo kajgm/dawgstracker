@@ -45,7 +45,7 @@ main { padding-block: var(--space-lg) var(--space-2xl); display: grid; gap: var(
 .wordmark:hover .wordmark__dog { opacity: 0.4; transform: translateY(-54%) rotate(-4deg); }
 .wordmark b { font-family: var(--font-wordmark); font-weight: 400; font-size: 28px; line-height: 1; text-transform: uppercase; letter-spacing: 0.01em; text-shadow: 0.05em 0.05em 0 var(--color-accent-2); }
 .wordmark small { font-size: 11px; font-weight: 600; line-height: 1; color: var(--color-muted); padding-left: 1px; }
-.seg { display: flex; gap: var(--space-3xs); overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; }
+.seg { display: flex; gap: var(--space-3xs); overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; flex: 1; min-width: 0; }
 .seg button {
   flex: none; display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 36px; padding: 0 var(--space-sm);
   background: none; border: 0; border-radius: var(--radius-pill); color: var(--color-muted); font-size: var(--text-sm); font-weight: 500; cursor: pointer;
@@ -104,7 +104,7 @@ main { padding-block: var(--space-lg) var(--space-2xl); display: grid; gap: var(
 
 /* Tabbed panel */
 .panel { background: var(--color-paper-2); color: var(--color-ink); box-shadow: var(--shadow-card); border-radius: var(--radius-card); min-width: 0; }
-.tabs { position: relative; display: flex; gap: var(--space-2xs); padding: 0 var(--space-md); border-bottom: var(--rule-hair) solid var(--color-rule); overflow-x: auto; scrollbar-width: none; }
+.tabs { position: relative; display: flex; gap: var(--space-2xs); padding: 0 var(--space-md); border-bottom: var(--rule-hair) solid var(--color-rule); overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
 .tabs button {
   flex: none; min-height: 40px; margin-block: var(--space-2xs); padding: 0 var(--space-md); background: none; border: 0; border-radius: var(--radius-control); color: var(--color-muted);
   font-size: var(--text-sm); font-weight: 500; cursor: pointer; transition: color var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out);
@@ -114,12 +114,13 @@ main { padding-block: var(--space-lg) var(--space-2xl); display: grid; gap: var(
 .tabs button[aria-selected='true'] { color: var(--color-ink); }
 .tabs button:focus-visible { outline-offset: -2px; }
 /* The ink slides under the chosen tab: a 1px bar moved and stretched with transform only. */
-.tabs__ink { position: absolute; left: 0; bottom: -1px; width: 1px; height: 2px; background: var(--color-accent); transform-origin: left; transform: translateX(var(--x, 0)) scaleX(var(--w, 0)); transition: transform var(--dur-long) var(--ease-out); }
+.tabs__ink { position: absolute; left: 0; bottom: 0; width: 1px; height: 2px; background: var(--color-accent); transform-origin: left; transform: translateX(var(--x, 0)) scaleX(var(--w, 0)); transition: transform var(--dur-long) var(--ease-out); }
 .pane { padding: var(--space-md) var(--space-lg) var(--space-lg); }
 .pane.is-entering { animation: enter var(--dur-short) var(--ease-out) both; }
 @keyframes enter { from { opacity: 0; transform: translateY(6px); } }
 
-.scroll { overflow-x: auto; }
+/* Tables only scroll sideways; a vertical swipe scrolls the page. */
+.scroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: var(--text-sm); }
 th, td { padding: var(--space-xs) var(--space-sm); text-align: right; border-bottom: var(--rule-hair) solid var(--color-rule); white-space: nowrap; }
 th { color: var(--color-muted); font-weight: 500; font-size: var(--text-xs); }
@@ -132,6 +133,15 @@ td .meter { margin-top: var(--space-2xs); margin-left: auto; width: 48px; }
 td .meter > span { animation: fill var(--dur-long) var(--ease-out) both; animation-delay: calc(var(--i) * 28ms + 120ms); }
 @keyframes fill { from { transform: scaleX(0); } }
 .player { font-weight: 500; color: var(--color-ink); white-space: nowrap; }
+/* Long names are cut with an ellipsis so they never run into the first number. */
+.player .nm { display: inline-block; max-width: 9em; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+td.player { padding-right: var(--space-lg); }
+/* Sortable headers: the whole header is the button; an arrow marks the sorted column. */
+th .sort { font: inherit; color: inherit; background: none; border: 0; padding: var(--space-3xs) 0; cursor: pointer; white-space: nowrap; transition: color var(--dur-short) var(--ease-out); }
+th .sort:hover, th[aria-sort='ascending'] .sort, th[aria-sort='descending'] .sort { color: var(--color-ink); }
+th .sort::after { display: inline-block; width: 1em; content: ''; }
+th[aria-sort='descending'] .sort::after { content: '↓'; }
+th[aria-sort='ascending'] .sort::after { content: '↑'; }
 .face { display: inline-block; width: 24px; height: 24px; border-radius: 50%; vertical-align: middle; margin-right: var(--space-xs); box-shadow: 0 0 0 1px var(--color-rule); }
 
 .champ { width: 28px; height: 28px; border-radius: var(--radius-chip); vertical-align: middle; background: var(--color-paper-3); display: inline-block; }
@@ -229,7 +239,9 @@ body.is-loading:not(.is-booting) main > section { opacity: 0.55; }
 @media (max-width: 60rem) {
   :root { --gutter: 16px; }
   .summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); padding: var(--space-lg); gap: var(--space-lg); }
-  .bar__in { flex-wrap: wrap; gap: 0 var(--space-md); padding-block: var(--space-xs); }
+  .bar__in { flex-wrap: wrap; gap: var(--space-sm) var(--space-md); padding-block: var(--space-sm) var(--space-xs); }
+  /* Smaller dog on phones, so it stays clear of the mode row beneath the name. */
+  .wordmark__dog { height: 46px; }
   .seg { order: 3; flex-basis: 100%; }
   .recent li { grid-template-columns: 96px minmax(0, 1fr) 64px; }
   .roster { grid-column: 1 / -1; }
@@ -240,5 +252,6 @@ body.is-loading:not(.is-booting) main > section { opacity: 0.55; }
   /* Phones keep the newest 15 so the letters stay legible. */
   .form__chips li:nth-last-child(n + 16) { display: none; }
   .pane { padding-inline: var(--space-sm); }
+  .player .nm { max-width: 6.5em; }
   .sync .meter { width: 96px; }
 }

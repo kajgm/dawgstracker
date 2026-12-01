@@ -49,7 +49,31 @@ const icon = (champ) =>
 const who = (p) =>
   (ddragon && p.icon != null
     ? `<img class="face" loading="lazy" alt="" onerror="this.remove()" src="https://ddragon.leagueoflegends.com/cdn/${ddragon}/img/profileicon/${p.icon}.png">`
-    : '') + esc(name(p.player));
+    : '') + `<span class="nm" title="${esc(name(p.player))}">${esc(name(p.player))}</span>`;
+
+// Sortable columns: [header, value to sort by]; null is not sortable. A header tap sorts, a second tap flips.
+const PLAYER_COLS = [
+  ['Player', (p) => name(p.player).toLowerCase()], ['Games', (p) => p.games], ['Win', (p) => p.wins / p.games],
+  ['KDA', (p) => (p.kills + p.assists) / Math.max(p.deaths, 1)], ['K / D / A', (p) => p.kills], ['KP', (p) => p.kp],
+  ['Dmg/min', (p) => p.dpm], ['Gold/min', (p) => p.gpm], ['CS/min', (p) => p.cspm], ['Vision', (p) => p.vision], ['Top champs', null],
+];
+const sorts = { players: null, shares: null }; // { col: header, dir: 1 up | -1 down }
+const head = (table, cols) => `<thead><tr>${cols.map(([label, v]) => {
+  if (!v) return `<th>${label}</th>`;
+  const s = sorts[table];
+  const by = s?.col === label ? (s.dir > 0 ? 'ascending' : 'descending') : 'none';
+  return `<th aria-sort="${by}"><button type="button" class="sort" data-table="${table}" data-col="${esc(label)}">${label}</button></th>`;
+}).join('')}</tr></thead>`;
+function sortRows(table, cols, rows) {
+  const s = sorts[table];
+  const v = s && cols.find(([label]) => label === s.col)?.[1];
+  if (!v) return rows;
+  // Missing values always go last.
+  return [...rows].sort((a, b) => {
+    const x = v(a), y = v(b);
+    return x == null ? (y == null ? 0 : 1) : y == null ? -1 : (x < y ? -1 : x > y ? 1 : 0) * s.dir;
+  });
+}
 
 const TABS = ['players', 'shares', 'pairs', 'recent'];
 const params = new URLSearchParams(location.search);
@@ -160,28 +184,7 @@ function renderStats() {
   $('figs').innerHTML = figs.map(([k]) => `<div><dt>${k}</dt><dd></dd></div>`).join('');
   [...$('figs').querySelectorAll('dd')].forEach((dd, i) => count(dd, figs[i][0], figs[i][1], figs[i][2]));
 
-  // Players
-  $('players').innerHTML = players.length
-    ? `<thead><tr><th>Player</th><th>Games</th><th>Win</th><th>KDA</th><th>K / D / A</th><th>KP</th><th>Dmg/min</th><th>Gold/min</th><th>CS/min</th><th>Vision</th><th>Top champs</th></tr></thead>
-      <tbody>${players.map((p, i) => `<tr class="rise" style="--i:${i}">
-        <td class="player">${who(p)}</td><td>${p.games}</td>
-        <td>${pct(p.wins, p.games)}<span class="meter"><span style="--v:${p.games ? p.wins / p.games : 0}"></span></span></td>
-        <td>${kda(p.kills, p.deaths, p.assists)}</td><td>${fix(p.kills)} / ${fix(p.deaths)} / ${fix(p.assists)}</td>
-        <td>${p.kp == null ? '–' : `${Math.round(p.kp * 100)}%`}</td><td>${int(p.dpm)}</td><td>${int(p.gpm)}</td>
-        <td>${fix(p.cspm)}</td><td>${fix(p.vision)}</td>
-        <td class="champs">${p.champions.map((c) => `<span title="${esc(c.champion)}: ${c.games} games, ${pct(c.wins, c.games)} won">${icon(c.champion)}</span>`).join('')}</td>
-      </tr>`).join('')}</tbody>`
-    : `<tbody><tr><td class="empty">No team games here yet. ${data.sync.running ? 'The first sync is still running.' : 'They show up after the next sync.'}</td></tr></tbody>`;
-
-  // Share of team. Columns nobody has a share in (towers in Arena) are left out.
-  const cols = SHARE_COLS.filter(([c]) => players.some((p) => p[`${c}_share`] != null));
-  $('shares').innerHTML = players.length
-    ? `<thead><tr><th>Player</th>${cols.map(([, label]) => `<th>${label}</th>`).join('')}</tr></thead>
-      <tbody>${players.map((p, i) => `<tr class="rise" style="--i:${i}"><td class="player">${who(p)}</td>${cols.map(([c, , f]) => {
-        const s = p[`${c}_share`];
-        return `<td><b>${s == null ? '–' : `${Math.round(s * 100)}%`}</b><small>${f(p[`${c}_avg`])}</small></td>`;
-      }).join('')}</tr>`).join('')}</tbody>`
-    : '';
+  renderTables();
 
   // Together
   const pair = new Map(pairs.flatMap((r) => [[`${r.a}|${r.b}`, r], [`${r.b}|${r.a}`, r]]));
@@ -214,6 +217,34 @@ function renderStats() {
     : '<li class="empty">No team games here yet.</li>';
 
   showTab(tab, false);
+}
+
+/** The Players and Team % tables, in the order their sort asks for. */
+function renderTables() {
+  const { players } = data;
+  $('players').innerHTML = players.length
+    ? `${head('players', PLAYER_COLS)}
+      <tbody>${sortRows('players', PLAYER_COLS, players).map((p, i) => `<tr class="rise" style="--i:${i}">
+        <td class="player">${who(p)}</td><td>${p.games}</td>
+        <td>${pct(p.wins, p.games)}<span class="meter"><span style="--v:${p.games ? p.wins / p.games : 0}"></span></span></td>
+        <td>${kda(p.kills, p.deaths, p.assists)}</td><td>${fix(p.kills)} / ${fix(p.deaths)} / ${fix(p.assists)}</td>
+        <td>${p.kp == null ? '–' : `${Math.round(p.kp * 100)}%`}</td><td>${int(p.dpm)}</td><td>${int(p.gpm)}</td>
+        <td>${fix(p.cspm)}</td><td>${fix(p.vision)}</td>
+        <td class="champs">${p.champions.map((c) => `<span title="${esc(c.champion)}: ${c.games} games, ${pct(c.wins, c.games)} won">${icon(c.champion)}</span>`).join('')}</td>
+      </tr>`).join('')}</tbody>`
+    : `<tbody><tr><td class="empty">No team games here yet. ${data.sync.running ? 'The first sync is still running.' : 'They show up after the next sync.'}</td></tr></tbody>`;
+
+  // Share of team. Columns nobody has a share in (towers in Arena) are left out.
+  const cols = SHARE_COLS.filter(([c]) => players.some((p) => p[`${c}_share`] != null));
+  const shareCols = [PLAYER_COLS[0], ...cols.map(([c, label]) => [label, (p) => p[`${c}_share`]])];
+  $('shares').innerHTML = players.length
+    ? `${head('shares', shareCols)}
+      <tbody>${sortRows('shares', shareCols, players).map((p, i) => `<tr class="rise" style="--i:${i}"><td class="player">${who(p)}</td>${cols.map(([c, , f]) => {
+        const s = p[`${c}_share`];
+        return `<td><b>${s == null ? '–' : `${Math.round(s * 100)}%`}</b><small>${f(p[`${c}_avg`])}</small></td>`;
+      }).join('')}</tr>`).join('')}</tbody>`
+    : '';
+
 }
 
 function moveInk() {
@@ -259,6 +290,18 @@ tabs.addEventListener('keydown', (e) => {
   showTab(TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length], true);
 });
 $('retry').addEventListener('click', load);
+for (const t of ['players', 'shares']) {
+  $(t).addEventListener('click', (e) => {
+    const b = e.target.closest('.sort');
+    if (!b) return;
+    const { col } = b.dataset;
+    const s = sorts[t];
+    // First tap: names A to Z, numbers highest first. Next tap flips.
+    sorts[t] = s?.col === col ? { col, dir: -s.dir } : { col, dir: col === 'Player' ? 1 : -1 };
+    renderTables();
+    $(t).querySelector(`[data-col="${CSS.escape(col)}"]`).focus();
+  });
+}
 for (const pane of document.querySelectorAll('.pane')) pane.addEventListener('animationend', (e) => e.target === pane && pane.classList.remove('is-entering'));
 
 addEventListener('resize', moveInk);
