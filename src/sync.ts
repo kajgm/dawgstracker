@@ -1,7 +1,8 @@
 import { getState, isSeen, resetIfPlayersChanged, saveGain, saveMatch, setState, stackedRanked, type Db } from './db.ts';
 import { credit, LADDER_QUEUE, ladder, type LeagueEntry, type Reading } from './lp.ts';
-import { extract, type Match } from './extract.ts';
+import { extract, type Extracted, type Match } from './extract.ts';
 import { riot, RiotError } from './riot.ts';
+import { postGames } from './discord.ts';
 
 export interface SyncConfig {
   key: string;
@@ -9,6 +10,8 @@ export interface SyncConfig {
   route: string;
   /** Riot IDs, e.g. "Name#NA1"; read every pass, since the admin page can change them. */
   players: () => string[];
+  /** Discord webhook URL; each new team game is posted there. */
+  webhook?: string;
 }
 
 export const status = {
@@ -29,6 +32,7 @@ export async function syncOnce(db: Db, cfg: SyncConfig) {
   status.running = true;
   status.done = status.total = 0;
   const players = cfg.players();
+  const fresh: Extracted[] = [];
   try {
     if (players.length < 2) throw new Error('Not syncing: add at least two players.');
     if (resetIfPlayersChanged(db, players)) console.log('player list changed: starting a full backfill');
@@ -66,7 +70,10 @@ export async function syncOnce(db: Db, cfg: SyncConfig) {
     for (const id of todo) {
       try {
         const match = await riot<Match>(cfg.route, `/lol/match/v5/matches/${id}`, cfg.key);
-        saveMatch(db, id, extract(match, names));
+        const ex = extract(match, names);
+        saveMatch(db, id, ex);
+        // Only games that ended in the last day, and none on a backfill (first pass or a new player list).
+        if (ex && since && ex.start + ex.duration * 1000 > Date.now() - DAY_S * 1000) fresh.push(ex);
       } catch (err) {
         if (!(err instanceof RiotError && err.status === 404)) throw err;
         saveMatch(db, id, null);
@@ -92,6 +99,8 @@ export async function syncOnce(db: Db, cfg: SyncConfig) {
     status.lastError = err instanceof Error ? err.message : String(err);
     console.error('sync failed:', status.lastError);
   } finally {
+    // Also after a failed pass: the games it saved are seen now and won't come round again.
+    if (cfg.webhook && fresh.length) await postGames(cfg.webhook, fresh);
     status.running = false;
   }
 }
