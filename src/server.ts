@@ -19,7 +19,7 @@ if (!key) {
   status.lastError = 'Not syncing: set RIOT_API_KEY.';
   console.warn(status.lastError);
 } else {
-  const cfg = { key, route: process.env.RIOT_ROUTE ?? 'americas', players: () => getPlayers(db, seedPlayers) };
+  const cfg = { key, route: process.env.RIOT_ROUTE ?? 'americas', players: () => getPlayers(db, seedPlayers), webhook: process.env.DISCORD_WEBHOOK || undefined };
   sync = startSync(db, cfg, Math.max(1, Number(process.env.SYNC_MINUTES) || 15));
 }
 
