@@ -36,6 +36,9 @@ const SCHEMA = `
     PRIMARY KEY (match_id, player)
   );
   CREATE INDEX IF NOT EXISTS matches_start ON matches(start);
+  -- LP a player gained or lost over 5-stack ranked games, credited at the sync pass that saw it.
+  CREATE TABLE IF NOT EXISTS lp (player TEXT NOT NULL, queue_type TEXT NOT NULL, at INTEGER NOT NULL, gain INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS lp_at ON lp(at);
 `;
 
 // Bump when SCHEMA changes. The database is only a copy of Riot's data, so an
@@ -53,7 +56,7 @@ export function openDb(path: string): Db {
   if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
   const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
   if (user_version !== SCHEMA_VERSION) {
-    db.exec('DROP TABLE IF EXISTS stats; DROP TABLE IF EXISTS teams; DROP TABLE IF EXISTS matches; DROP TABLE IF EXISTS seen; DROP TABLE IF EXISTS state;');
+    db.exec('DROP TABLE IF EXISTS lp; DROP TABLE IF EXISTS stats; DROP TABLE IF EXISTS teams; DROP TABLE IF EXISTS matches; DROP TABLE IF EXISTS seen; DROP TABLE IF EXISTS state;');
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   }
   db.exec(SCHEMA);
@@ -87,9 +90,20 @@ export function isSeen(db: Db, matchId: string): boolean {
 export function resetIfPlayersChanged(db: Db, players: string[]): boolean {
   const key = [...players].map((p) => p.toLowerCase()).sort().join(',');
   if (getState(db, 'players') === key) return false;
-  db.exec('DELETE FROM stats; DELETE FROM teams; DELETE FROM matches; DELETE FROM seen; DELETE FROM state;');
+  db.exec('DELETE FROM lp; DELETE FROM stats; DELETE FROM teams; DELETE FROM matches; DELETE FROM seen; DELETE FROM state;');
   setState(db, 'players', key);
   return true;
+}
+
+/** Our 5-stack ranked games (Flex, Ranked 5s) a player finished in (from, to]. */
+export function stackedRanked(db: Db, player: string, from: number, to: number): number {
+  return (db.prepare(`SELECT COUNT(*) n FROM stats s JOIN matches m ON m.id = s.match_id
+    WHERE s.player = ? AND m.queue_id IN (440, 710) AND m.start + m.duration * 1000 > ? AND m.start + m.duration * 1000 <= ?`)
+    .get(player, from, to) as { n: number }).n;
+}
+
+export function saveGain(db: Db, player: string, queueType: string, at: number, gain: number) {
+  db.prepare('INSERT INTO lp (player, queue_type, at, gain) VALUES (?, ?, ?, ?)').run(player, queueType, at, gain);
 }
 
 export function saveMatch(db: Db, matchId: string, ex: Extracted | null) {
@@ -158,8 +172,24 @@ export function stats(db: Db, queue: number | null) {
     SELECT t.match_id id, t.team, m.queue_id queue, m.start, m.duration, t.win, t.placement, t.kills, t.deaths, t.assists
     FROM teams t JOIN matches m ON m.id = t.match_id ${where} ORDER BY m.start DESC LIMIT 25`).all(...q) as { id: string; team: string }[])
     .map((g) => ({ ...g, players: roster.all(g.id, g.team) }));
+  // Champions on the same team, whoever played them. ORDER BY name keeps each combo counted once.
+  const combo = (n: 2 | 3) => {
+    const al = ['a', 'b', 'c'].slice(0, n);
+    return db.prepare(`
+      SELECT ${al.map((x, i) => `${x}.champion c${i}`).join(", ")}, COUNT(*) games, SUM(t.win) wins
+      FROM stats a${al.slice(1).map((x, i) => ` JOIN stats ${x} ON ${x}.match_id = a.match_id AND ${x}.team = a.team AND ${x}.champion > ${al[i]}.champion`).join('')}
+      JOIN teams t ON t.match_id = a.match_id AND t.team = a.team JOIN matches m ON m.id = a.match_id
+      ${where} GROUP BY ${al.map((x) => `${x}.champion`).join(', ')} HAVING games >= 3
+      ORDER BY wins * 1.0 / games DESC, games DESC LIMIT 5`).all(...q).map((r) => {
+        const row = r as Record<string, unknown>;
+        return { champions: Object.values(row).slice(0, n), games: row.games, wins: row.wins };
+      });
+  };
+  const champions = { duos: combo(2), trios: combo(3) };
+  // Every mode's ranked LP, so not filtered by queue: one point per sync pass that credited any.
+  const lp = db.prepare('SELECT at, SUM(gain) gain FROM lp WHERE at >= ? GROUP BY at ORDER BY at').all(Date.now() - 30 * 86_400_000);
   const queues = db.prepare(`
     SELECT m.queue_id queue, COUNT(*) games FROM teams t JOIN matches m ON m.id = t.match_id
     GROUP BY m.queue_id ORDER BY games DESC`).all();
-  return { team, players, pairs, recent, queues };
+  return { team, players, pairs, recent, queues, champions, lp };
 }

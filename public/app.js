@@ -75,7 +75,7 @@ function sortRows(table, cols, rows) {
   });
 }
 
-const TABS = ['players', 'shares', 'pairs', 'recent'];
+const TABS = ['players', 'shares', 'pairs', 'champs', 'recent'];
 const params = new URLSearchParams(location.search);
 let queue = params.get('queue') ?? '';
 let tab = TABS.includes(params.get('tab')) ? params.get('tab') : 'players';
@@ -206,6 +206,19 @@ function renderStats() {
       }).join('')}</tr>`).join('')}</tbody>`
     : '';
 
+  // Champion synergies
+  for (const [id, rows] of [['duos', data.champions.duos], ['trios', data.champions.trios]]) {
+    $(id).innerHTML = rows.length
+      ? `<thead><tr><th>Champions</th><th>Win</th><th>Games</th></tr></thead>
+        <tbody>${rows.map((r, i) => `<tr class="rise" style="--i:${i}">
+          <td class="combo">${r.champions.map((c) => `<span>${icon(c)} ${esc(c)}</span>`).join('')}</td>
+          <td>${pct(r.wins, r.games)}<span class="meter"><span style="--v:${r.wins / r.games}"></span></span></td><td>${r.games}</td>
+        </tr>`).join('')}</tbody>`
+      : '<tbody><tr><td class="empty">No combo has 3 games together here yet.</td></tr></tbody>';
+  }
+
+  renderLp();
+
   // Recent games
   $('recent').innerHTML = recent.length
     ? recent.map((g, i) => `<li class="rise ${g.win ? 'win' : ''}" style="--i:${i}">
@@ -245,6 +258,57 @@ function renderTables() {
       }).join('')}</tr>`).join('')}</tbody>`
     : '';
 
+}
+
+/** Cumulative LP over the last 30 days: a stepped line, since LP only moves when a game ends. */
+const LP_DAYS = 30;
+const signed = (n) => (n > 0 ? `+${n}` : String(n));
+const when = (ms) => new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+function renderLp() {
+  const plot = $('lp-plot');
+  const now = Date.now();
+  let run = 0;
+  const pts = data.lp.map((p) => ({ at: p.at, gain: p.gain, total: (run += p.gain) }));
+  count($('lp-total'), 'lp', run, (v) => signed(Math.round(v)));
+  $('lp-note').textContent = pts.length
+    ? 'Each step is a sync that saw LP change after your 5-stack Flex or Ranked 5s games.'
+    : 'Nothing yet. Riot keeps no LP history, so counting started with this version: each ranked game you play as a full stack adds a step.';
+  const W = plot.clientWidth, H = 180, L = 40, R = 12, T = 10, B = 24;
+  if (!W) return;
+  const t0 = now - LP_DAYS * 86_400_000;
+  const x = (t) => L + ((t - t0) / (now - t0)) * (W - L - R);
+  // Nice round gridlines: steps of 10, 25, 50, 100... sized to the range, always including 0.
+  const lo = Math.min(0, ...pts.map((p) => p.total)), hi = Math.max(0, ...pts.map((p) => p.total));
+  const step = [10, 25, 50, 100, 250, 500, 1000].find((s) => (hi - lo) / s <= 4) ?? 2500;
+  const y0 = Math.floor(lo / step) * step, y1 = Math.max(Math.ceil(hi / step) * step, y0 + step);
+  const y = (v) => T + ((y1 - v) / (y1 - y0)) * (H - T - B);
+  const ticks = [];
+  for (let v = y0; v <= y1; v += step) ticks.push(v);
+  const days = [21, 14, 7, 0].map((d) => now - d * 86_400_000);
+  const path = `M${x(t0)},${y(0)}${pts.map((p) => `H${x(p.at)}V${y(p.total)}`).join('')}H${x(now)}`;
+  plot.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Cumulative LP from 5-stack ranked games over the last ${LP_DAYS} days: ${signed(run)} LP over ${pts.length} changes.">
+    ${ticks.map((v) => `<line class="${v === 0 ? 'zero' : 'grid'}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="tick" x="${L - 8}" y="${y(v)}" dy="0.32em" text-anchor="end">${signed(v)}</text>`).join('')}
+    ${days.map((d, i) => `<text class="tick" x="${x(d)}" y="${H - 6}" text-anchor="${i === 3 ? 'end' : 'middle'}">${i === 3 ? 'Today' : day(d)}</text>`).join('')}
+    <path class="line" d="${path}"/>
+    ${pts.map((p) => `<circle class="dot" cx="${x(p.at)}" cy="${y(p.total)}" r="3"/>`).join('')}
+    <line class="cross" y1="${T}" y2="${H - B}" hidden/><circle class="focus" r="5" hidden/>
+  </svg><div class="lp__tip" hidden></div>`;
+  if (!pts.length) return;
+  const svg = plot.querySelector('svg'), cross = svg.querySelector('.cross'), focus = svg.querySelector('.focus'), tip = plot.querySelector('.lp__tip');
+  const hide = () => { cross.hidden = focus.hidden = tip.hidden = true; };
+  // Hover anywhere on the plot: snap to the nearest step.
+  svg.onpointermove = (e) => {
+    const px = e.clientX - svg.getBoundingClientRect().left;
+    const p = pts.reduce((a, b) => (Math.abs(x(b.at) - px) < Math.abs(x(a.at) - px) ? b : a));
+    const cx = x(p.at), cy = y(p.total);
+    cross.setAttribute('x1', cx); cross.setAttribute('x2', cx);
+    focus.setAttribute('cx', cx); focus.setAttribute('cy', cy);
+    tip.innerHTML = `<b>${signed(p.total)} LP</b> total<br>${signed(p.gain)} LP · ${when(p.at)}`;
+    tip.style.left = `${Math.min(Math.max(cx, 70), W - 70)}px`;
+    tip.style.top = `${cy}px`;
+    cross.hidden = focus.hidden = tip.hidden = false;
+  };
+  svg.onpointerleave = hide;
 }
 
 function moveInk() {
@@ -304,7 +368,7 @@ for (const t of ['players', 'shares']) {
 }
 for (const pane of document.querySelectorAll('.pane')) pane.addEventListener('animationend', (e) => e.target === pane && pane.classList.remove('is-entering'));
 
-addEventListener('resize', moveInk);
+addEventListener('resize', () => { moveInk(); if (data) renderLp(); });
 document.fonts?.ready.then(moveInk);
 addEventListener('scroll', () => $('bar').classList.toggle('is-scrolled', scrollY > 4), { passive: true });
 
