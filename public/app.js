@@ -76,7 +76,7 @@ function sortRows(table, cols, rows) {
   });
 }
 
-const TABS = ['players', 'shares', 'pairs', 'champs', 'roles', 'counters', 'recent'];
+const TABS = ['players', 'shares', 'pairs', 'champs', 'roles', 'counters', 'records', 'timing', 'recent'];
 const ROLES = [['TOP', 'Top'], ['JUNGLE', 'Jungle'], ['MIDDLE', 'Mid'], ['BOTTOM', 'Bot'], ['UTILITY', 'Support']];
 const roleName = (r) => ROLES.find(([k]) => k === r)?.[1] ?? r;
 
@@ -98,6 +98,7 @@ function saveUrl() {
   if (queue) p.set('queue', queue);
   if (tab !== 'players') p.set('tab', tab);
   if (tab === 'counters' && counterView !== 'team') p.set('view', counterView);
+  if (tab === 'pairs' && pairView !== 'pairs') p.set('view', pairView);
   history.replaceState(null, '', p.size ? `?${p}` : location.pathname);
 }
 
@@ -241,7 +242,10 @@ function renderStats() {
       }).join('')}</tr>`).join('')}</tbody>`
     : '';
 
+  renderPairViews();
   renderCounters();
+  renderRecords();
+  renderTiming();
 
   // Champion synergies
   for (const [id, rows] of [['duos', data.champions.duos], ['trios', data.champions.trios]]) {
@@ -295,6 +299,92 @@ function renderTables() {
       }).join('')}</tr>`).join('')}</tbody>`
     : '';
 
+}
+
+/** Player synergies: pairs (the grid), trios and exact lineups, picked in the row of buttons above. */
+let pairView = ['trios', 'lineups'].includes(params.get('view')) ? params.get('view') : 'pairs';
+const roleOrder = (r) => (r ? ROLES.findIndex(([k]) => k === r) : 9);
+/** A listed player by Riot ID, for their icon; anyone no longer listed gets a plain name. */
+const byId = (id) => data.players.find((p) => p.player === id) ?? { player: id };
+function renderPairViews() {
+  for (const b of $('pair-views').children) b.setAttribute('aria-pressed', b.dataset.view === pairView);
+  for (const el of document.querySelectorAll('[data-pairview]')) el.hidden = el.dataset.pairview !== pairView;
+  const table = (rows, cell, none) => rows.length
+    ? `<thead><tr><th>Players</th><th>Win</th><th>Games</th></tr></thead>
+      <tbody>${rows.map((r, i) => `<tr class="${rise()}" style="--i:${i}"><td class="combo">${cell(r)}</td>
+        <td>${pct(r.wins, r.games)}<span class="meter"><span style="--v:${r.wins / r.games}"></span></span></td><td>${r.games}</td></tr>`).join('')}</tbody>`
+    : `<tbody><tr><td class="empty">${none}</td></tr></tbody>`;
+  $('trios-p').innerHTML = table(data.trios, (r) => [r.a, r.b, r.c].map((id) => `<span>${who(byId(id))}</span>`).join(''),
+    'No three players have 3 games together here yet.');
+  $('lineups').innerHTML = table(data.lineups,
+    (r) => [...r.players].sort((a, b) => roleOrder(a.role) - roleOrder(b.role))
+      .map((p) => `<span>${who(byId(p.player))}${p.role ? `<small>${roleName(p.role)}</small>` : ''}</span>`).join(''),
+    'No lineup has 3 games together here yet.');
+}
+
+/** Longest winning and losing runs, and the current one, over every game in the mode. */
+function streaks(games) {
+  const best = { 1: null, 0: null };
+  let run = null;
+  for (const [start, , win] of games) {
+    if (run?.win === win) { run.n++; run.end = start; } else run = { win, n: 1, start, end: start };
+    if (run.n > (best[win]?.n ?? 0)) best[win] = { ...run };
+  }
+  return { win: best[1], loss: best[0], now: run };
+}
+const span = (r) => (r.n < 2 ? day(r.start) : `${day(r.start)} to ${day(r.end)}`);
+// [key, title, format of the value]; the game-length ones have no player.
+const RECORDS = [
+  ['kills', 'Most kills', int], ['assists', 'Most assists', int], ['kda', 'Best KDA', (v) => fix(v, 1)], ['damage', 'Most damage', big],
+  ['taken', 'Most damage taken', big], ['gold', 'Most gold', big], ['cs', 'Most CS', int], ['vision', 'Best vision score', int],
+  ['deaths', 'Most deaths', int], ['longest', 'Longest game', mins], ['fastest', 'Fastest win', (v) => mins(-v)],
+];
+function renderRecords() {
+  const s = streaks(data.games);
+  const card = (i, title, value, line, sub, cls = '') => `<div class="card rec ${cls} ${rise()}" style="--i:${i}">
+    <h3>${title}</h3><p class="rec__v">${value}</p><p class="rec__who">${line}</p><p class="rec__when">${sub}</p></div>`;
+  $('streaks').innerHTML = s.now
+    ? [
+      ['Longest win streak', s.win, 'is-win'], ['Longest losing streak', s.loss, 'is-loss'],
+      [`Current ${s.now.win ? 'win' : 'losing'} streak`, s.now, s.now.win ? 'is-win' : 'is-loss'],
+    ].map(([title, r, cls], i) => card(i, title, r ? r.n : '–', r ? `${r.n === 1 ? 'game' : 'games'} in a row` : 'None yet', r ? span(r) : '', cls)).join('')
+    : '<p class="none">No team games here yet.</p>';
+  $('records').innerHTML = RECORDS.filter(([k]) => data.records[k]).map(([k, title, f], i) => {
+    const r = data.records[k];
+    const line = r.player
+      ? `${who(byId(r.player))}<span class="rec__on">on</span>${icon(r.champion)}`
+      : `${r.win ? 'Victory' : 'Defeat'}, ${r.kills} kills to ${r.deaths} deaths`;
+    return card(i, title, f(r.value), line, `${esc(queueName(r.queue))}, ${day(r.start)}`, k === 'deaths' ? 'is-loss' : '');
+  }).join('');
+}
+
+/** Win rate by game length, weekday and start time. Bucketed here so days and hours are the viewer's own. */
+const LENGTHS = [[0, 'Under 20 min'], [20, '20–25 min'], [25, '25–30 min'], [30, '30–35 min'], [35, '35–40 min'], [40, '40 min or more']];
+const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0]; // Monday first
+const HOURS = [6, 9, 12, 15, 18, 21, 0, 3]; // three-hour blocks from the morning, so a late night stays together
+const hour = (h) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric' });
+function renderTiming() {
+  const tally = (keys, keyOf) => {
+    const m = new Map(keys.map(([k, label]) => [k, { label, games: 0, wins: 0 }]));
+    for (const g of data.games) { const b = m.get(keyOf(g)); b.games++; b.wins += g[2]; }
+    return [...m.values()].filter((b) => b.games);
+  };
+  const cards = [
+    ['Game length', tally(LENGTHS, ([, d]) => LENGTHS.findLast(([m]) => d >= m * 60)[0])],
+    // 2 Jan 2000 was a Sunday, so 2 + d is weekday d.
+    ['Day of the week', tally(WEEKDAYS.map((d) => [d, new Date(2000, 0, 2 + d).toLocaleDateString(undefined, { weekday: 'long' })]), ([t]) => new Date(t).getDay())],
+    ['Start time', tally(HOURS.map((h) => [h, `${hour(h)} to ${hour((h + 3) % 24)}`]), ([t]) => Math.floor(new Date(t).getHours() / 3) * 3)],
+  ];
+  $('timing').innerHTML = data.games.length
+    ? cards.map(([title, rows], i) => {
+      // Mark the best and worst bucket that has 3 games or more.
+      const ranked = rows.filter((r) => r.games >= 3).sort((a, b) => b.wins / b.games - a.wins / a.games);
+      const mark = (r) => (ranked.length < 2 ? '' : r === ranked[0] ? 'is-best' : r === ranked.at(-1) ? 'is-worst' : '');
+      return `<div class="card ${rise()}" style="--i:${i}"><h3>${title}</h3><ol class="bars">${rows.map((r) => `<li class="${mark(r)}"
+        title="${esc(r.label)}: ${r.wins} won, ${r.games - r.wins} lost"><b>${esc(r.label)}</b><em>${pct(r.wins, r.games)}</em>
+        <span class="meter"><span style="--v:${r.wins / r.games}"></span></span><small>${r.games} games</small></li>`).join('')}</ol></div>`;
+    }).join('')
+    : '<p class="none">No team games here yet.</p>';
 }
 
 /** Counters: two views (team and roles together, or by player), picked in the row of buttons above the cards. */
@@ -441,6 +531,13 @@ tabs.addEventListener('keydown', (e) => {
   showTab(TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length], true);
 });
 $('retry').addEventListener('click', () => load(true));
+$('pair-views').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.dataset.view === pairView) return;
+  pairView = b.dataset.view;
+  saveUrl();
+  if (data) renderPairViews();
+});
 $('counter-views').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b || b.dataset.view === counterView) return;

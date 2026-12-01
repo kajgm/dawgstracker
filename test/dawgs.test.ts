@@ -133,6 +133,40 @@ test('champion duos and trios rank by win rate, whoever played them, from 3 game
   assert.deepEqual(champions.trios, [{ champions: ['Jinx', 'Lux', 'Zed'], games: 3, wins: 2 }]);
 });
 
+test('player trios, lineups with roles, single-game records and the game list', () => {
+  const db = openDb(':memory:');
+  resetIfPlayersChanged(db, ['A#NA1']);
+  const ROLES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
+  const game = (n: number, team: string[], win: boolean, swap = false, kills = 2) => {
+    const m = sr(team);
+    m.metadata.matchId = `NA1_${n}`;
+    m.info.gameStartTimestamp += n;
+    m.info.gameDuration = 1200 + n * 60;
+    m.info.participants.forEach((x, i) => {
+      x.win = x.teamId === 100 ? win : !win;
+      x.teamPosition = ROLES[swap && i < 2 ? 1 - i : i % 5];
+      if (x.puuid === 'a') x.kills = kills;
+    });
+    saveMatch(db, `NA1_${n}`, extract(m, us));
+  };
+  // a-e win 2 of 3 in fixed roles; once with a and b swapped (a different lineup); f subs in twice.
+  game(1, ['a', 'b', 'c', 'd', 'e'], true);
+  game(2, ['a', 'b', 'c', 'd', 'e'], true, false, 15);
+  game(3, ['a', 'b', 'c', 'd', 'e'], false);
+  game(4, ['a', 'b', 'c', 'd', 'e'], false, true);
+  game(5, ['a', 'b', 'c', 'd', 'f'], true);
+  const s = stats(db, null);
+  assert.deepEqual({ ...s.trios[0] }, { a: 'A#NA1', b: 'B#NA1', c: 'C#NA1', games: 5, wins: 3 });
+  assert.equal(s.lineups.length, 1);
+  assert.equal(s.lineups[0].games, 3);
+  assert.deepEqual(s.lineups[0].players.map((p) => p.role), ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY']);
+  assert.equal(s.records.kills!.player, 'A#NA1');
+  assert.equal(s.records.kills!.value, 15);
+  assert.equal(s.records.longest!.value, 1500);
+  assert.equal(s.records.fastest!.value, -1260); // the quickest win, game 1
+  assert.deepEqual(s.games.map((g) => g[2]), [1, 1, 0, 0, 1]);
+});
+
 test('LP: 5-stack ranked games are counted by when they ended, gains summed per pass', () => {
   const db = openDb(':memory:');
   resetIfPlayersChanged(db, ['A#NA1']);
