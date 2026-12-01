@@ -20,7 +20,7 @@ if (!key) {
   console.warn(status.lastError);
 } else {
   const cfg = { key, route: process.env.RIOT_ROUTE ?? 'americas', players: () => getPlayers(db, seedPlayers) };
-  sync = startSync(db, cfg, Number(process.env.SYNC_MINUTES ?? 15));
+  sync = startSync(db, cfg, Math.max(1, Number(process.env.SYNC_MINUTES) || 15));
 }
 
 const server = createApp({

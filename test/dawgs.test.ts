@@ -107,6 +107,8 @@ test('stats aggregate per team game and per player, filtered by queue', () => {
   assert.equal(stats(db, 450).team.games, 1);
   assert.equal(stats(db, 450).team.wins, 0);
 
+  assert.equal(resetIfPlayersChanged(db, ['A#NA1', 'b#na1']), true); // a case-only edit re-syncs too
+  assert.equal(resetIfPlayersChanged(db, ['b#na1', 'A#NA1']), false); // order doesn't matter
   assert.equal(resetIfPlayersChanged(db, ['B#NA1', 'A#NA1']), true);
   assert.equal(stats(db, null).team.games, 0);
 });
@@ -137,9 +139,10 @@ test('LP: 5-stack ranked games are counted by when they ended, gains summed per 
   const flex = sr(['a', 'b', 'c', 'd', 'e']); // queue 440, starts 1_700_000_000_000, 30 minutes long
   saveMatch(db, 'NA1_1', extract(flex, us));
   const end = 1_700_000_000_000 + 1800_000;
-  assert.equal(stackedRanked(db, 'A#NA1', end - 1, end), 1);
-  assert.equal(stackedRanked(db, 'A#NA1', end, end + 1), 0); // ended before the window
-  assert.equal(stackedRanked(db, 'F#NA1', end - 1, end), 0);
+  assert.equal(stackedRanked(db, 'A#NA1', 440, end - 1, end), 1);
+  assert.equal(stackedRanked(db, 'A#NA1', 710, end - 1, end), 0); // another ladder's games never count
+  assert.equal(stackedRanked(db, 'A#NA1', 440, end, end + 1), 0); // ended before the window
+  assert.equal(stackedRanked(db, 'F#NA1', 440, end - 1, end), 0);
   const now = Date.now();
   saveGain(db, 'A#NA1', 'RANKED_FLEX_SR', now - 1000, 20);
   saveGain(db, 'B#NA1', 'RANKED_FLEX_SR', now - 1000, 18);

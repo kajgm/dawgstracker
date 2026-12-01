@@ -1,5 +1,5 @@
 import { getState, isSeen, resetIfPlayersChanged, saveGain, saveMatch, setState, stackedRanked, type Db } from './db.ts';
-import { credit, isTeamLadder, ladder, type LeagueEntry, type Reading } from './lp.ts';
+import { credit, LADDER_QUEUE, ladder, type LeagueEntry, type Reading } from './lp.ts';
 import { extract, type Match } from './extract.ts';
 import { riot, RiotError } from './riot.ts';
 
@@ -101,14 +101,15 @@ async function readLadders(db: Db, cfg: SyncConfig, platform: string, names: Map
   const at = Date.now(); // one time for the whole pass, so the chart gets one point per pass
   for (const [puuid, player] of names) {
     const entries = await riot<LeagueEntry[]>(platform, `/lol/league/v4/entries/by-puuid/${puuid}`, cfg.key);
-    for (const e of entries.filter((x) => isTeamLadder(x.queueType))) {
+    for (const e of entries) {
+      const queue = LADDER_QUEUE[e.queueType];
       const lad = ladder(e);
-      if (lad == null) continue;
+      if (queue == null || lad == null) continue;
       const key = `rank:${player}|${e.queueType}`;
       const prevRaw = getState(db, key);
       const prev = prevRaw ? (JSON.parse(prevRaw) as Reading) : undefined;
       const cur: Reading = { at, ladder: lad, games: e.wins + e.losses };
-      const { gain, keep } = credit(prev, cur, prev ? stackedRanked(db, player, prev.at, at) : 0);
+      const { gain, keep } = credit(prev, cur, prev ? stackedRanked(db, player, queue, prev.at, at) : 0);
       if (gain != null) saveGain(db, player, e.queueType, at, gain);
       if (keep) setState(db, key, JSON.stringify(cur));
     }

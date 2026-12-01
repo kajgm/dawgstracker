@@ -4,6 +4,7 @@ const QUEUES = {
   1300: 'Nexus Blitz', 1400: 'Ultimate Spellbook', 1700: 'Arena', 1710: 'Arena', 1740: 'Bravery Arena', 1750: 'Arena 3x6', 1900: 'URF',
   2300: 'Brawl', 2400: 'ARAM Mayhem',
 };
+const MIN_MODE_GAMES = 10;
 const queueName = (id) => QUEUES[id] ?? (id >= 800 && id < 900 ? 'Co-op vs AI' : `Queue ${id}`);
 
 const $ = (id) => document.getElementById(id);
@@ -113,10 +114,13 @@ const rise = () => (motion ? 'rise' : '');
 async function load(user = false) {
   if (user) document.body.classList.add('is-loading');
   $('retry').disabled = true;
+  const q = queue;
   try {
-    const r = await fetch(`/api/stats${queue ? `?queue=${encodeURIComponent(queue)}` : ''}`);
+    const r = await fetch(`/api/stats${q ? `?queue=${encodeURIComponent(q)}` : ''}`);
     if (!r.ok) throw new Error(String(r.status));
-    data = await r.json();
+    const body = await r.json();
+    if (q !== queue) return; // the mode changed while this was in flight; the newer load draws
+    data = body;
     $('error').hidden = true;
     renderSync();
     const { sync, ...rest } = data;
@@ -129,26 +133,37 @@ async function load(user = false) {
       motion = true; // sorting and tab switches still animate
     }
   } catch {
+    if (q !== queue) return;
     if (!data) $('error').hidden = false;
     else {
       $('sync').textContent = 'Could not refresh. Showing the last numbers.';
       $('sync').parentElement.classList.add('is-error');
+      $('sync').parentElement.classList.remove('is-syncing');
+      $('sync-meter').hidden = true;
     }
   } finally {
-    document.body.classList.remove('is-loading', 'is-booting');
-    $('retry').disabled = false;
+    if (q === queue) {
+      document.body.classList.remove('is-loading', 'is-booting');
+      $('retry').disabled = false;
+    }
   }
 }
 
+let follow = null;
 function renderSync() {
   const { sync } = data;
   const box = $('sync').parentElement;
   box.classList.toggle('is-error', !!sync.lastError && !sync.running);
+  box.classList.toggle('is-syncing', sync.running);
+  // Follow a running sync closely so the progress moves and the spinner stops when it ends.
+  clearTimeout(follow);
+  if (sync.running) follow = setTimeout(load, 5000);
   $('sync').textContent = sync.running
     ? `Syncing, ${sync.done} of ${sync.total || '?'} matches`
     : sync.lastError ?? (sync.lastSync ? `Updated ${ago(sync.lastSync)}` : 'Waiting for the first sync');
   const meter = $('sync-meter');
-  meter.hidden = !(sync.running && sync.total);
+  meter.hidden = !sync.running;
+  meter.classList.toggle('is-indeterminate', !sync.total); // still listing matches: no count yet
   meter.firstElementChild.style.setProperty('--v', sync.total ? sync.done / sync.total : 0);
 }
 
@@ -156,7 +171,9 @@ function renderStats() {
   const { team: t, players, pairs, recent, queues } = data;
 
   const total = queues.reduce((n, q) => n + q.games, 0);
-  $('queues').innerHTML = [{ queue: '', games: total }, ...queues]
+  // Modes with under 10 games get no button (their games still count in All modes); a selected one stays, e.g. from a shared link.
+  const shownQueues = queues.filter((q) => q.games >= MIN_MODE_GAMES || String(q.queue) === queue);
+  $('queues').innerHTML = [{ queue: '', games: total }, ...shownQueues]
     .map((q) => `<button type="button" data-q="${q.queue}" aria-pressed="${String(q.queue) === queue}">${q.queue === '' ? 'All modes' : esc(queueName(q.queue))}<span>${q.games}</span></button>`)
     .join('');
 
