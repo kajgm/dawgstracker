@@ -304,12 +304,11 @@ const COUNTER_NOTES = {
   players: 'The lane opponents each player beats least, worst first. Needs 2 games against a champion.',
 };
 function renderCounters() {
-  const { counters, players, roles } = data;
-  const mainRole = (p) => roles.filter((r) => r.player === p).sort((a, b) => b.games - a.games)[0]?.role;
+  const { counters, players } = data;
   // One card per group: [heading html, side label, rows, wide]. The team card spans the row, its champions in columns.
   const cards = {
     team: [['Whole team', 'any enemy', counters.team, true], ...ROLES.map(([k, label]) => [esc(label), 'lane opponent', counters.roles.filter((r) => r.k === k)])],
-    players: players.map((p) => [who(p), mainRole(p.player) ? `mostly ${roleName(mainRole(p.player))}` : '', counters.players.filter((r) => r.k === p.player)]),
+    players: players.map((p) => [who(p), '', counters.players.filter((r) => r.k === p.player)]),
   }[counterView];
   for (const b of $('counter-views').children) b.setAttribute('aria-pressed', b.dataset.view === counterView);
   $('counters-note').textContent = COUNTER_NOTES[counterView];
