@@ -30,7 +30,7 @@ Customs (queue 0) and remakes are skipped.
 | `ADMIN_TOKEN` | (none) | Key for the admin page at `/admin`. Unset: the admin page is off. |
 | `RIOT_ROUTE` | `americas` | Match-v5 region for the players' server: `americas`, `europe`, `asia`, `sea` |
 | `SYNC_MINUTES` | `15` | Time between syncs |
-| `DISCORD_WEBHOOK` | (none) | Discord webhook URL. Each new team game is posted there: result, mode, roster, MVP (best KDA), most deaths. Nothing is posted on a backfill or for games that ended over a day ago. |
+| `DISCORD_WEBHOOK` | (none) | Discord webhook URL. Each new team game is posted there: result, mode, roster, MVP (weighted share of the team's KDA, damage, vision, damage taken, objective and turret damage, CS), most deaths. Nothing is posted on a backfill or for games that ended over a day ago. |
 | `DATA_DIR` | `./data` | SQLite location |
 | `PORT` | `3000` | |
 
