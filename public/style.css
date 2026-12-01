@@ -290,3 +290,11 @@ body.is-loading:not(.is-booting) main > section { opacity: 0.55; }
   .player .nm { max-width: 6.5em; }
   .sync .meter { width: 96px; }
 }
+
+/* Counters: the second row of pills picks one view, so a single full-width table shows at a time. */
+.seg--sub { margin-bottom: var(--space-sm); }
+/* A heavier rule where the next role or player starts. */
+#counters tr.group td { border-top: var(--rule-hair) solid var(--color-rule-2); }
+#counters { max-width: 640px; }
+/* The champion column (third from the end in every view) reads left, like its names. */
+#counters th:nth-last-child(3) { text-align: left; }
