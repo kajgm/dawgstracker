@@ -160,6 +160,9 @@ let follow = null;
 function renderSync() {
   const { sync } = data;
   const box = $('sync').parentElement;
+  box.title = sync.minutes
+    ? `Checks Riot for new games every ${sync.minutes} minutes. This page refreshes every minute.`
+    : 'Not checking Riot for new games. This page refreshes every minute.';
   box.classList.toggle('is-error', !!sync.lastError && !sync.running);
   box.classList.toggle('is-syncing', sync.running);
   // Follow a running sync closely so the progress moves and the spinner stops when it ends.

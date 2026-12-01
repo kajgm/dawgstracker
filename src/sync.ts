@@ -20,6 +20,8 @@ export const status = {
   total: 0,
   lastSync: undefined as string | undefined,
   lastError: undefined as string | undefined,
+  /** SYNC_MINUTES, for the page's tooltip; unset when not syncing. */
+  minutes: undefined as number | undefined,
 };
 
 const DAY_S = 86_400;
@@ -128,6 +130,7 @@ async function readLadders(db: Db, cfg: SyncConfig, platform: string, names: Map
 /** Runs a pass now and every `minutes`; a request during a pass runs one more after it. */
 export function startSync(db: Db, cfg: SyncConfig, minutes: number) {
   status.lastSync = getState(db, 'lastSync');
+  status.minutes = minutes;
   let again = false;
   const run = async () => {
     if (status.running) return void (again = true);

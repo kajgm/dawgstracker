@@ -56,7 +56,7 @@ main { padding-block: var(--space-lg) var(--space-2xl); display: grid; gap: var(
 .seg button:active { background: var(--color-paper-3); }
 .seg button[aria-pressed='true'] { background: var(--color-ink); color: var(--color-accent-ink); }
 .seg button span { font-variant-numeric: tabular-nums; opacity: 0.7; }
-.sync { margin-left: auto; flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; text-align: right; font-size: var(--text-sm); color: var(--color-muted); }
+.sync { cursor: help; margin-left: auto; flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; text-align: right; font-size: var(--text-sm); color: var(--color-muted); }
 .sync.is-error { color: var(--color-error); }
 .meter { display: block; height: 2px; background: var(--color-rule-2); overflow: hidden; }
 .meter > span { display: block; height: 100%; background: var(--color-accent); transform-origin: left; transform: scaleX(var(--v, 0)); transition: transform var(--dur-long) var(--ease-out); }
