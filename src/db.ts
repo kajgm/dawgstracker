@@ -179,6 +179,34 @@ export function stats(db: Db, queue: number | null) {
     FROM stats a JOIN stats b ON b.match_id = a.match_id AND b.team = a.team AND b.player > a.player
     JOIN teams t ON t.match_id = a.match_id AND t.team = a.team JOIN matches m ON m.id = a.match_id
     ${where} GROUP BY a.player, b.player`).all(...q);
+  const trios = db.prepare(`
+    SELECT a.player a, b.player b, c.player c, COUNT(*) games, SUM(t.win) wins
+    FROM stats a JOIN stats b ON b.match_id = a.match_id AND b.team = a.team AND b.player > a.player
+    JOIN stats c ON c.match_id = a.match_id AND c.team = a.team AND c.player > b.player
+    JOIN teams t ON t.match_id = a.match_id AND t.team = a.team JOIN matches m ON m.id = a.match_id
+    ${where} GROUP BY a.player, b.player, c.player HAVING games >= 3
+    ORDER BY wins * 1.0 / games DESC, games DESC LIMIT 15`).all(...q);
+  // The exact team and who played which role; roles are empty outside Summoner's Rift, so there it is the roster alone.
+  const lineups = (db.prepare(`
+    SELECT l.lineup, COUNT(*) games, SUM(t.win) wins FROM (
+      SELECT match_id, team, group_concat(player || '|' || COALESCE(role, ''), char(10) ORDER BY player) lineup FROM stats GROUP BY match_id, team
+    ) l JOIN teams t ON t.match_id = l.match_id AND t.team = l.team JOIN matches m ON m.id = l.match_id
+    ${where} GROUP BY l.lineup HAVING games >= 3
+    ORDER BY wins * 1.0 / games DESC, games DESC LIMIT 15`).all(...q) as { lineup: string }[])
+    .map(({ lineup, ...r }) => ({ ...r, players: lineup.split('\n').map((x) => ({ player: x.split('|')[0], role: x.split('|')[1] || null })) }));
+  // Single-game bests: the top row for each expression, newest first on a tie.
+  const best = (expr: string, from = 'stats s JOIN matches m ON m.id = s.match_id', cols = 's.player, s.champion', extra = '') => db.prepare(`
+    SELECT ${cols}, ${expr} value, m.start, m.queue_id queue FROM ${from}
+    ${where} ${extra} ORDER BY value DESC, m.start DESC LIMIT 1`).get(...q) ?? null;
+  const records = {
+    ...Object.fromEntries(['kills', 'deaths', 'assists', 'damage', 'taken', 'gold', 'cs', 'vision'].map((c) => [c, best(`s.${c}`)])),
+    kda: best('(s.kills + s.assists) * 1.0 / MAX(s.deaths, 1)'),
+    longest: best('m.duration', 'teams t JOIN matches m ON m.id = t.match_id', 't.win, t.kills, t.deaths'),
+    fastest: best('-m.duration', 'teams t JOIN matches m ON m.id = t.match_id', 't.win, t.kills, t.deaths', 'AND t.win = 1'),
+  };
+  // Every team game, oldest first, as [start, duration, win]: the page buckets them in the viewer's time zone and finds streaks.
+  const games = db.prepare(`SELECT m.start, m.duration, t.win FROM teams t JOIN matches m ON m.id = t.match_id ${where} ORDER BY m.start`)
+    .all(...q).map((g) => [g.start, g.duration, g.win]);
   const champs = db.prepare(`
     SELECT s.player, s.champion, COUNT(*) games, SUM(t.win) wins
     FROM stats s JOIN matches m ON m.id = s.match_id JOIN teams t ON t.match_id = s.match_id AND t.team = s.team
@@ -223,5 +251,5 @@ export function stats(db: Db, queue: number | null) {
   const queues = db.prepare(`
     SELECT m.queue_id queue, COUNT(*) games FROM teams t JOIN matches m ON m.id = t.match_id
     GROUP BY m.queue_id ORDER BY games DESC`).all();
-  return { team, players, pairs, recent, queues, champions, lp, roles, counters: counter };
+  return { team, players, pairs, trios, lineups, records, games, recent, queues, champions, lp, roles, counters: counter };
 }
