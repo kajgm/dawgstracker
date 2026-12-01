@@ -90,10 +90,10 @@ main { padding-block: var(--space-lg) var(--space-2xl); display: grid; gap: var(
 .form__plot { margin-top: var(--space-sm); min-height: 96px; }
 .form__plot svg { display: block; overflow: visible; }
 .form__plot .zero { stroke: var(--color-rule-2); stroke-width: 1; stroke-dasharray: 3 3; }
-.form__plot .line { fill: none; stroke: var(--color-ink-2); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.form__plot .line { fill: none; stroke: var(--color-ink-2); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
 .form__plot svg.draw { animation: draw 900ms var(--ease-out) backwards; }
 .form__plot circle { stroke: var(--color-paper-2); stroke-width: 2; transition: r var(--dur-micro) var(--ease-out); }
-.form__plot circle:hover { r: 6; }
+.form__plot circle:hover { r: 7; }
 .form__plot .win { fill: var(--color-win); }
 .form__plot .loss { fill: var(--color-loss); }
 @keyframes draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }

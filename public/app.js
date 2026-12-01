@@ -316,7 +316,7 @@ function renderTables() {
 function renderForm(animate = motion) {
   const plot = $('form');
   const games = [...data.recent].reverse();
-  const W = plot.clientWidth, H = 96, P = 6;
+  const W = plot.clientWidth, H = 96, P = 7;
   if (!W) return;
   let run = 0;
   const pts = [0, ...games.map((g) => (run += g.win ? 1 : -1))];
@@ -330,7 +330,7 @@ function renderForm(animate = motion) {
       <polyline class="line" points="${pts.map((v, i) => `${x(i)},${y(v)}`).join(' ')}"/>
       ${games.map((g, i) => {
         const res = g.placement != null ? `#${g.placement}` : g.win ? 'Victory' : 'Defeat';
-        return `<circle class="${g.win ? 'win' : 'loss'}" cx="${x(i + 1)}" cy="${y(pts[i + 1])}" r="4"><title>${esc(`${res}, ${queueName(g.queue)}, ${day(g.start)}, ${g.kills}/${g.deaths}/${g.assists}`)}</title></circle>`;
+        return `<circle class="${g.win ? 'win' : 'loss'}" cx="${x(i + 1)}" cy="${y(pts[i + 1])}" r="5"><title>${esc(`${res}, ${queueName(g.queue)}, ${day(g.start)}, ${g.kills}/${g.deaths}/${g.assists}`)}</title></circle>`;
       }).join('')}
     </svg>`
     : '<p class="empty">No team games here yet.</p>';
