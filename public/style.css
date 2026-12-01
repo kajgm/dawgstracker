@@ -291,10 +291,20 @@ body.is-loading:not(.is-booting) main > section { opacity: 0.55; }
   .sync .meter { width: 96px; }
 }
 
-/* Counters: the second row of pills picks one view, so a single full-width table shows at a time. */
+/* Counters: the second row of pills picks a view; each group is a card, and cards wrap instead of squeezing columns. */
 .seg--sub { margin-bottom: var(--space-sm); }
-/* A heavier rule where the next role or player starts. */
-#counters tr.group td { border-top: var(--rule-hair) solid var(--color-rule-2); }
-#counters { max-width: 640px; }
-/* The champion column (third from the end in every view) reads left, like its names. */
-#counters th:nth-last-child(3) { text-align: left; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: var(--space-md); }
+.cards--wide { grid-template-columns: minmax(0, 420px); }
+.card { padding: var(--space-md); background: var(--color-paper-3); border-radius: var(--radius-control); min-width: 0; }
+.card.rise { animation: enter var(--dur-short) var(--ease-out) both; animation-delay: calc(var(--i) * 40ms); }
+.card h3 { display: flex; align-items: center; gap: var(--space-xs); font-size: var(--text-md); font-weight: 600; margin-bottom: var(--space-sm); }
+.card h3 small { margin-left: auto; color: var(--color-muted); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; }
+.card ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs); }
+.card li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 2px var(--space-xs); font-size: var(--text-sm); }
+.card li .champ { grid-row: span 2; }
+.card li small, .card li em { justify-self: end; }
+.card li small { color: var(--color-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.card li b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card li em { font-style: normal; font-weight: 600; color: var(--color-ink); font-variant-numeric: tabular-nums; }
+.card li .meter { align-self: center; }
+.card .none { color: var(--color-muted); font-size: var(--text-sm); }

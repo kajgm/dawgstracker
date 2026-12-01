@@ -300,28 +300,29 @@ function renderTables() {
 /** Counters: one view at a time (team, by role, by player), picked in the row of buttons above the table. */
 let counterView = ['roles', 'players'].includes(params.get('view')) ? params.get('view') : 'team';
 const COUNTER_NOTES = {
-  team: 'Enemy champions we beat less than half the time, worst first. Needs 3 games against a champion.',
+  team: 'Enemy champions the whole team beats less than half the time, worst first. Needs 3 games against a champion.',
   roles: 'The lane opponents each role beats least, worst first. Needs 2 games against a champion.',
   players: 'The lane opponents each player beats least, worst first. Needs 2 games against a champion.',
 };
 function renderCounters() {
-  const { counters, players } = data;
-  const [rows, group, label] = {
-    team: [counters.team],
-    roles: [ROLES.flatMap(([k]) => counters.roles.filter((r) => r.k === k)), 'Role', (k) => esc(roleName(k))],
-    players: [players.flatMap((p) => counters.players.filter((r) => r.k === p.player)), 'Player', (k) => who(players.find((p) => p.player === k))],
+  const { counters, players, roles } = data;
+  const mainRole = (p) => roles.filter((r) => r.player === p).sort((a, b) => b.games - a.games)[0]?.role;
+  // One card per group: [heading html, side label, rows].
+  const cards = {
+    team: [['Whole team', 'any enemy', counters.team]],
+    roles: ROLES.map(([k, label]) => [esc(label), '', counters.roles.filter((r) => r.k === k)]),
+    players: players.map((p) => [who(p), mainRole(p.player) ? `mostly ${roleName(mainRole(p.player))}` : '', counters.players.filter((r) => r.k === p.player)]),
   }[counterView];
   for (const b of $('counter-views').children) b.setAttribute('aria-pressed', b.dataset.view === counterView);
   $('counters-note').textContent = COUNTER_NOTES[counterView];
-  // Grouped views name the role or player on its first row only.
-  $('counters').innerHTML = rows.length
-    ? `<thead><tr>${group ? `<th>${group}</th>` : ''}<th>Enemy champion</th><th>Win</th><th>Games</th></tr></thead>
-      <tbody>${rows.map((r, i) => `<tr class="${rise()}${group && i && r.k !== rows[i - 1].k ? ' group' : ''}" style="--i:${i}">
-        ${group ? `<td class="player">${r.k !== rows[i - 1]?.k ? label(r.k) : ''}</td>` : ''}
-        <td class="combo"><span>${icon(r.champion)} ${esc(r.champion)}</span></td>
-        <td>${pct(r.wins, r.games)}<span class="meter"><span style="--v:${r.wins / r.games}"></span></span></td><td>${r.games}</td>
-      </tr>`).join('')}</tbody>`
-    : '<tbody><tr><td class="empty">No champion beats us that often here yet.</td></tr></tbody>';
+  $('counters').classList.toggle('cards--wide', counterView === 'team');
+  $('counters').innerHTML = cards.map(([title, side, rows], i) => `<div class="card ${rise()}" style="--i:${i}">
+    <h3>${title}<small>${esc(side)}</small></h3>
+    ${rows.length
+      ? `<ol>${rows.map((r) => `<li title="${esc(r.champion)}: ${r.wins} won, ${r.games - r.wins} lost">${icon(r.champion)}<b>${esc(r.champion)}</b>
+          <em>${pct(r.wins, r.games)}</em><span class="meter"><span style="--v:${r.wins / r.games}"></span></span><small>${r.games} games</small></li>`).join('')}</ol>`
+      : '<p class="none">No champion beats us that often yet.</p>'}
+  </div>`).join('');
 }
 
 /** Form: a line that steps up for each win and down for each loss, oldest game on the left. */
