@@ -297,26 +297,23 @@ function renderTables() {
 
 }
 
-/** Counters: one view at a time (team, by role, by player), picked in the row of buttons above the table. */
-let counterView = ['roles', 'players'].includes(params.get('view')) ? params.get('view') : 'team';
+/** Counters: two views (team and roles together, or by player), picked in the row of buttons above the cards. */
+let counterView = params.get('view') === 'players' ? 'players' : 'team';
 const COUNTER_NOTES = {
-  team: 'Enemy champions the whole team beats less than half the time, worst first. Needs 3 games against a champion.',
-  roles: 'The lane opponents each role beats least, worst first. Needs 2 games against a champion.',
+  team: 'Enemy champions we beat less than half the time, worst first. The team card needs 3 games against a champion; each role card counts only the lane opponent and needs 2.',
   players: 'The lane opponents each player beats least, worst first. Needs 2 games against a champion.',
 };
 function renderCounters() {
   const { counters, players, roles } = data;
   const mainRole = (p) => roles.filter((r) => r.player === p).sort((a, b) => b.games - a.games)[0]?.role;
-  // One card per group: [heading html, side label, rows].
+  // One card per group: [heading html, side label, rows, wide]. The team card spans the row, its champions in columns.
   const cards = {
-    team: [['Whole team', 'any enemy', counters.team]],
-    roles: ROLES.map(([k, label]) => [esc(label), '', counters.roles.filter((r) => r.k === k)]),
+    team: [['Whole team', 'any enemy', counters.team, true], ...ROLES.map(([k, label]) => [esc(label), 'lane opponent', counters.roles.filter((r) => r.k === k)])],
     players: players.map((p) => [who(p), mainRole(p.player) ? `mostly ${roleName(mainRole(p.player))}` : '', counters.players.filter((r) => r.k === p.player)]),
   }[counterView];
   for (const b of $('counter-views').children) b.setAttribute('aria-pressed', b.dataset.view === counterView);
   $('counters-note').textContent = COUNTER_NOTES[counterView];
-  $('counters').classList.toggle('cards--wide', counterView === 'team');
-  $('counters').innerHTML = cards.map(([title, side, rows], i) => `<div class="card ${rise()}" style="--i:${i}">
+  $('counters').innerHTML = cards.map(([title, side, rows, wide], i) => `<div class="card${wide ? ' card--wide' : ''} ${rise()}" style="--i:${i}">
     <h3>${title}<small>${esc(side)}</small></h3>
     ${rows.length
       ? `<ol>${rows.map((r) => `<li title="${esc(r.champion)}: ${r.wins} won, ${r.games - r.wins} lost">${icon(r.champion)}<b>${esc(r.champion)}</b>
