@@ -1,4 +1,5 @@
-import { getState, isSeen, resetIfPlayersChanged, saveMatch, setState, type Db } from './db.ts';
+import { getState, isSeen, resetIfPlayersChanged, saveGain, saveMatch, setState, stackedRanked, type Db } from './db.ts';
+import { credit, isTeamLadder, ladder, type LeagueEntry, type Reading } from './lp.ts';
 import { extract, type Match } from './extract.ts';
 import { riot, RiotError } from './riot.ts';
 
@@ -73,6 +74,15 @@ export async function syncOnce(db: Db, cfg: SyncConfig) {
       status.done++;
     }
 
+    // Rank lookups go to the players' platform (na1, euw1...), which every match ID starts with.
+    const anyId = counts.keys().next().value;
+    if (anyId) setState(db, 'platform', anyId.split('_')[0].toLowerCase());
+    const platform = getState(db, 'platform');
+    if (platform) {
+      // LP is a bonus: a failed lookup is logged and the pass still counts.
+      await readLadders(db, cfg, platform, names).catch((err) => console.error('rank lookup failed:', err instanceof Error ? err.message : err));
+    }
+
     // A day of overlap catches games that were still in progress; seen IDs cost nothing.
     setState(db, 'cursor', String(passStart - DAY_S));
     status.lastSync = new Date().toISOString();
@@ -83,6 +93,25 @@ export async function syncOnce(db: Db, cfg: SyncConfig) {
     console.error('sync failed:', status.lastError);
   } finally {
     status.running = false;
+  }
+}
+
+/** Reads every player's team-queue ranks and credits LP changes that came only from our 5-stack games. */
+async function readLadders(db: Db, cfg: SyncConfig, platform: string, names: Map<string, string>) {
+  const at = Date.now(); // one time for the whole pass, so the chart gets one point per pass
+  for (const [puuid, player] of names) {
+    const entries = await riot<LeagueEntry[]>(platform, `/lol/league/v4/entries/by-puuid/${puuid}`, cfg.key);
+    for (const e of entries.filter((x) => isTeamLadder(x.queueType))) {
+      const lad = ladder(e);
+      if (lad == null) continue;
+      const key = `rank:${player}|${e.queueType}`;
+      const prevRaw = getState(db, key);
+      const prev = prevRaw ? (JSON.parse(prevRaw) as Reading) : undefined;
+      const cur: Reading = { at, ladder: lad, games: e.wins + e.losses };
+      const { gain, keep } = credit(prev, cur, prev ? stackedRanked(db, player, prev.at, at) : 0);
+      if (gain != null) saveGain(db, player, e.queueType, at, gain);
+      if (keep) setState(db, key, JSON.stringify(cur));
+    }
   }
 }
 

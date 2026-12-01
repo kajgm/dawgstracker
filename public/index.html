@@ -48,11 +48,21 @@
         <dl id="figs" class="figs"></dl>
       </section>
 
+      <section class="lp" aria-labelledby="lp-title">
+        <div class="lp__head">
+          <h2 id="lp-title" class="label">LP from 5-stack ranked games, last 30 days</h2>
+          <p class="lp__total"><span id="lp-total">–</span><span class="unit">LP</span></p>
+        </div>
+        <div id="lp-plot" class="lp__plot"></div>
+        <p id="lp-note" class="note"></p>
+      </section>
+
       <section class="panel" aria-label="Stats">
         <div class="tabs" role="tablist" aria-label="Stats">
           <button role="tab" id="tab-players" aria-controls="panel-players" data-tab="players">Players</button>
           <button role="tab" id="tab-shares" aria-controls="panel-shares" data-tab="shares">Team %</button>
-          <button role="tab" id="tab-pairs" aria-controls="panel-pairs" data-tab="pairs">Synergies</button>
+          <button role="tab" id="tab-pairs" aria-controls="panel-pairs" data-tab="pairs">Player synergies</button>
+          <button role="tab" id="tab-champs" aria-controls="panel-champs" data-tab="champs">Champion synergies</button>
           <button role="tab" id="tab-recent" aria-controls="panel-recent" data-tab="recent">Recent games</button>
           <span class="tabs__ink" id="ink" aria-hidden="true"></span>
         </div>
@@ -73,6 +83,13 @@
           <p id="best" class="note"></p>
           <div class="scroll"><table id="pairs" class="pairs"></table></div>
           <p class="note legend"><span class="sw sw--up"></span>Won more than half together <span class="sw sw--down"></span>Lost more than half. Paler means fewer games.</p>
+        </div>
+        <div role="tabpanel" id="panel-champs" aria-labelledby="tab-champs" class="pane" hidden>
+          <p class="note">Champions on the same team, whoever played them. A combo needs 3 games together to rank.</p>
+          <div class="combos">
+            <div><h3 class="label">Best duos</h3><div class="scroll"><table id="duos"></table></div></div>
+            <div><h3 class="label">Best trios</h3><div class="scroll"><table id="trios"></table></div></div>
+          </div>
         </div>
         <div role="tabpanel" id="panel-recent" aria-labelledby="tab-recent" class="pane" hidden>
           <ol id="recent" class="recent"></ol>

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extract, type Match, type Participant } from '../src/extract.ts';
-import { isSeen, openDb, resetIfPlayersChanged, saveMatch, stats } from '../src/db.ts';
+import { isSeen, openDb, resetIfPlayersChanged, saveGain, saveMatch, stackedRanked, stats } from '../src/db.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -109,4 +109,43 @@ test('stats aggregate per team game and per player, filtered by queue', () => {
 
   assert.equal(resetIfPlayersChanged(db, ['B#NA1', 'A#NA1']), true);
   assert.equal(stats(db, null).team.games, 0);
+});
+
+test('champion duos and trios rank by win rate, whoever played them, from 3 games', () => {
+  const db = openDb(':memory:');
+  resetIfPlayersChanged(db, ['A#NA1']);
+  const champs = (names: string[], win: boolean, n: number) => {
+    const m = sr(['a', 'b', 'c', 'd', 'e']);
+    m.metadata.matchId = `NA1_${n}`;
+    m.info.participants.forEach((x, i) => { x.championName = names[i] ?? `X${i}`; x.win = x.teamId === 100 ? win : !win; });
+    return m;
+  };
+  // Ahri + Garen win all 3 of theirs; Jinx + Lux + Zed win 2 of 3; Ahri + Garen + Lux only meet twice.
+  saveMatch(db, 'NA1_1', extract(champs(['Ahri', 'Garen', 'Lux', 'Jinx', 'Zed'], true, 1), us));
+  saveMatch(db, 'NA1_2', extract(champs(['Garen', 'Ahri', 'Jinx', 'Lux', 'Zed'], true, 2), us));
+  saveMatch(db, 'NA1_3', extract(champs(['Ahri', 'Annie', 'Brand', 'Corki', 'Garen'], true, 3), us));
+  saveMatch(db, 'NA1_4', extract(champs(['Lux', 'Jinx', 'Zed', 'Annie', 'Brand'], false, 4), us));
+  const { champions } = stats(db, null);
+  assert.deepEqual(champions.duos[0], { champions: ['Ahri', 'Garen'], games: 3, wins: 3 });
+  assert.ok(champions.duos.every((d) => (d.games as number) >= 3));
+  assert.deepEqual(champions.trios, [{ champions: ['Jinx', 'Lux', 'Zed'], games: 3, wins: 2 }]);
+});
+
+test('LP: 5-stack ranked games are counted by when they ended, gains summed per pass', () => {
+  const db = openDb(':memory:');
+  resetIfPlayersChanged(db, ['A#NA1']);
+  const flex = sr(['a', 'b', 'c', 'd', 'e']); // queue 440, starts 1_700_000_000_000, 30 minutes long
+  saveMatch(db, 'NA1_1', extract(flex, us));
+  const end = 1_700_000_000_000 + 1800_000;
+  assert.equal(stackedRanked(db, 'A#NA1', end - 1, end), 1);
+  assert.equal(stackedRanked(db, 'A#NA1', end, end + 1), 0); // ended before the window
+  assert.equal(stackedRanked(db, 'F#NA1', end - 1, end), 0);
+  const now = Date.now();
+  saveGain(db, 'A#NA1', 'RANKED_FLEX_SR', now - 1000, 20);
+  saveGain(db, 'B#NA1', 'RANKED_FLEX_SR', now - 1000, 18);
+  saveGain(db, 'A#NA1', 'RANKED_FLEX_SR', now, -15);
+  saveGain(db, 'A#NA1', 'RANKED_FLEX_SR', now - 31 * 86_400_000, 99); // older than 30 days
+  assert.deepEqual(stats(db, null).lp.map((r) => ({ ...r })), [{ at: now - 1000, gain: 38 }, { at: now, gain: -15 }]);
+  resetIfPlayersChanged(db, ['B#NA1']);
+  assert.equal(stats(db, null).lp.length, 0);
 });

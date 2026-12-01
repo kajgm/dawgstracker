@@ -18,6 +18,7 @@ Customs (queue 0) and remakes are skipped.
 - Calls are spaced 1.25 s apart to stay under a personal key's 100 requests / 2 minutes. The first backfill can take a while (about 50 matches a minute); the page shows progress.
 - Changing the player list wipes the data and backfills again, because the list decides which games count.
 - The database is only a copy of Riot data: when the schema changes (`SCHEMA_VERSION` in `src/db.ts`) it is dropped and re-synced, never migrated.
+- LP: Riot keeps no per-game LP, so each pass also reads every player's ranks (all ladders but solo queue) and credits a change only when the games played since the last reading were all our 5-stack Flex or Ranked 5s games. This history starts when tracking began and is lost when the player list changes.
 - Stats are stored under the Riot ID as written in the list. If someone changes their Riot ID, update the list (this triggers a full re-sync).
 
 ## Configuration
