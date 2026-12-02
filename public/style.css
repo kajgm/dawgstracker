@@ -164,7 +164,7 @@ td .meter { margin-top: var(--space-2xs); margin-left: auto; width: 48px; }
 @keyframes fill { from { transform: scaleX(0); } }
 .player { font-weight: 500; color: var(--color-ink); white-space: nowrap; }
 /* Long names are cut with an ellipsis so they never run into the first number. */
-.player .nm { display: inline-block; max-width: 9em; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.player .nm { display: inline-block; max-width: 10em; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 td.player { padding-right: var(--space-lg); }
 /* Narrower cells, so Players and Team % fit a 1920 px screen without a sideways scroll. */
 #players :is(th, td), #shares :is(th, td) { padding-inline: var(--space-xs); }
