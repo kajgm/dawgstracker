@@ -57,8 +57,19 @@ const PLAYER_COLS = [
   ['Player', (p) => name(p.player).toLowerCase()], ['Games', (p) => p.games], ['Win', (p) => p.wins / p.games],
   ['KDA', (p) => (p.kills + p.assists) / Math.max(p.deaths, 1)], ['K / D / A', (p) => p.kills], ['KP', (p) => p.kp],
   ['Dmg/min', (p) => p.dpm], ['Gold/min', (p) => p.gpm], ['CS/min', (p) => p.cspm], ['Vision', (p) => p.vision],
-  ['MVPs', (p) => p.mvps], ['Tilted', (p) => (p.tilt_games ? p.tilts : null)], ['Top champs', null],
+  ['MVPs', (p) => p.mvps, 'mvp'], ['Tilted', (p) => (p.tilt_games ? p.tilts : null), 'tilt'], ['Top champs', null],
 ];
+// How a column is worked out, shown from an (i) beside its header: [intro, [part, weight]..., outro].
+const tipRows = (r) => `<span class="tip__rows">${r.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('')}</span>`;
+const INFO = {
+  mvp: `<b>MVP</b>: each game, the player with the biggest weighted share of our team’s totals.
+    ${tipRows([['KDA', '25%'], ['Damage to champions', '20%'], ['Vision score', '15%'], ['Damage taken', '10%'], ['Objective damage', '10%'], ['Tower damage', '10%'], ['CS', '10%']])}
+    A share is their stat ÷ the team’s total, so one stat can’t win it alone.`,
+  tilt: `<b>Tilted</b>: Summoner’s Rift games where, after a fine start (KDA 1.5+), a stretch of 6+ minutes from minute 8 on, with 3+ deaths, scores 60% or more:
+    ${tipRows([['Share of team deaths, up', '40%'], ['Kills + assists a minute, down', '30%'], ['Gold a minute, down', '30%']])}
+    Each drop is against their own pace before the stretch.`,
+};
+const info = (key) => `<span class="info" tabindex="0" aria-label="How ${key === 'mvp' ? 'MVP' : 'tilted'} is worked out"><span aria-hidden="true">i</span><span class="tip" role="tooltip">${INFO[key]}</span></span>`;
 // The Jungle tab's laners table, sortable like the Players table.
 const LANER_COLS = [
   ['Player', (r) => name(r.player).toLowerCase()], ['Lane', (r) => roleOrder(r.lane)],
@@ -70,11 +81,11 @@ const LANER_COLS = [
 // A player needs this many games in a role to get a row on the Jungle tab.
 const MIN_JUNGLE_GAMES = 3;
 const sorts = { players: null, shares: null, 'jg-laners': null }; // { col: header, dir: 1 up | -1 down }
-const head = (table, cols) => `<thead><tr>${cols.map(([label, v]) => {
+const head = (table, cols) => `<thead><tr>${cols.map(([label, v, key]) => {
   if (!v) return `<th>${label}</th>`;
   const s = sorts[table];
   const by = s?.col === label ? (s.dir > 0 ? 'ascending' : 'descending') : 'none';
-  return `<th aria-sort="${by}"><button type="button" class="sort" data-table="${table}" data-col="${esc(label)}">${label}</button></th>`;
+  return `<th aria-sort="${by}"><button type="button" class="sort" data-table="${table}" data-col="${esc(label)}">${label}</button>${key ? info(key) : ''}</th>`;
 }).join('')}</tr></thead>`;
 function sortRows(table, cols, rows) {
   const s = sorts[table];
