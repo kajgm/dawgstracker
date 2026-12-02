@@ -67,6 +67,7 @@
           <button role="tab" id="tab-counters" aria-controls="panel-counters" data-tab="counters">Counters</button>
           <button role="tab" id="tab-records" aria-controls="panel-records" data-tab="records">Records</button>
           <button role="tab" id="tab-timing" aria-controls="panel-timing" data-tab="timing">Timing</button>
+          <button role="tab" id="tab-jungle" aria-controls="panel-jungle" data-tab="jungle">Jungle</button>
           <button role="tab" id="tab-recent" aria-controls="panel-recent" data-tab="recent">Recent games</button>
           <span class="tabs__ink" id="ink" aria-hidden="true"></span>
         </div>
@@ -132,6 +133,16 @@
         <div role="tabpanel" id="panel-timing" aria-labelledby="tab-timing" class="pane" hidden>
           <p class="note">Win rate by game length and by when the game started, in your time zone.</p>
           <div id="timing" class="cards cards--3"></div>
+        </div>
+        <div role="tabpanel" id="panel-jungle" aria-labelledby="tab-jungle" class="pane" hidden>
+          <p class="note">Summoner’s Rift, laning phase (2:00 to 14:00). <b>Near</b>: the jungler within about a screen of the laner, checked once a minute. <b>Ganks</b>: laning-phase kills the jungler was in on, exact from the kill events.</p>
+          <h3 class="label sub">By lane</h3>
+          <div class="scroll"><table id="jg-lanes"></table></div>
+          <h3 class="label sub">Our junglers: where they spend laning phase</h3>
+          <div class="scroll"><table id="jg-junglers"></table></div>
+          <p class="note legend"><span class="sw sw--top"></span>Top <span class="sw sw--mid"></span>Mid <span class="sw sw--bot"></span>Bot</p>
+          <h3 class="label sub">By player, in their lane</h3>
+          <div class="scroll"><table id="jg-laners"></table></div>
         </div>
         <div role="tabpanel" id="panel-recent" aria-labelledby="tab-recent" class="pane" hidden>
           <ol id="recent" class="recent"></ol>

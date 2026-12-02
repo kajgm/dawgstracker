@@ -75,7 +75,7 @@ function sortRows(table, cols, rows) {
   });
 }
 
-const TABS = ['players', 'shares', 'pairs', 'champs', 'roles', 'counters', 'records', 'timing', 'recent'];
+const TABS = ['players', 'shares', 'pairs', 'champs', 'roles', 'counters', 'records', 'timing', 'jungle', 'recent'];
 const ROLES = [['TOP', 'Top'], ['JUNGLE', 'Jungle'], ['MIDDLE', 'Mid'], ['BOTTOM', 'Bot'], ['UTILITY', 'Support']];
 const roleName = (r) => ROLES.find(([k]) => k === r)?.[1] ?? r;
 
@@ -248,6 +248,7 @@ function renderStats() {
   renderCounters();
   renderRecords();
   renderTiming();
+  renderJungle();
 
   // Champion synergies
   for (const [id, rows] of [['duos', data.champions.duos], ['trios', data.champions.trios]]) {
@@ -373,6 +374,56 @@ const LENGTHS = [[0, 'Under 20 min'], [20, '20–25 min'], [25, '25–30 min'], 
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0]; // Monday first
 const HOURS = [6, 9, 12, 15, 18, 21, 0, 3]; // three-hour blocks from the morning, so a late night stays together
 const hour = (h) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric' });
+/** Jungle presence from the per-player, per-role rows: by lane, by jungler of ours, and by laner. */
+function renderJungle() {
+  const rows = data.jungle;
+  const sum = (rs, k) => rs.reduce((n, r) => n + (r[k] ?? 0), 0);
+  const per = (n, d) => (d ? n / d : null);
+  const share = (n, d) => (d ? `${Math.round((100 * n) / d)}%` : '–');
+  const small = (v, unit) => `${v == null ? '–' : v.toFixed(2)}<small>${unit}</small>`;
+  const none = '<tbody><tr><td class="empty">No Summoner’s Rift games with a timeline read here yet.</td></tr></tbody>';
+
+  // By lane: the lane's own player (supports get their row below), so a bot-lane gank counts once.
+  const lanes = ROLES.filter(([r]) => ['TOP', 'MIDDLE', 'BOTTOM'].includes(r)).map(([role, label]) => {
+    const rs = rows.filter((r) => r.role === role);
+    const s = sum(rs, 'samples'), g = sum(rs, 'games');
+    return { label, s, g, a: per(sum(rs, 'ally_near'), s), b: per(sum(rs, 'enemy_near'), s), gf: per(sum(rs, 'gank_kills'), g), ga: per(sum(rs, 'ganked'), g) };
+  }).filter((l) => l.s);
+  $('jg-lanes').innerHTML = lanes.length
+    ? `<thead><tr><th>Lane</th><th>Our jungler near</th><th>Their jungler near</th><th>Ours vs theirs</th><th>Net</th><th>Ganks for</th><th>Ganks against</th></tr></thead>
+      <tbody>${lanes.map((l, i) => `<tr class="${rise()}" style="--i:${i}"><td><b>${l.label}</b></td>
+        <td>${share(l.a * l.s, l.s)}<small>of laning minutes</small></td><td>${share(l.b * l.s, l.s)}<small>of laning minutes</small></td>
+        <td><div class="vs"><span class="us" style="width:${l.a * 200}%"></span><span class="them" style="width:${l.b * 200}%"></span></div></td>
+        <td class="net ${l.a >= l.b ? 'up' : 'down'}"><b>${l.a >= l.b ? '+' : '−'}${Math.round(Math.abs(l.a - l.b) * 100)} pts</b></td>
+        <td>${small(l.gf, 'a game')}</td><td>${small(l.ga, 'a game')}</td></tr>`).join('')}</tbody>`
+    : none;
+
+  const jgs = rows.filter((r) => r.role === 'JUNGLE').sort((x, y) => y.games - x.games);
+  $('jg-junglers').innerHTML = jgs.length
+    ? `<thead><tr><th>Jungler</th><th>Games</th><th>Top · Mid · Bot</th><th>Ganks a game</th><th>Win</th></tr></thead>
+      <tbody>${jgs.map((r, i) => {
+        const split = ['top', 'mid', 'bot'].map((k) => per(r[k], r.top + r.mid + r.bot) ?? 0);
+        return `<tr class="${rise()}" style="--i:${i}"><td class="player">${who(byId(r.player))}</td><td>${r.games}</td>
+          <td><div class="split">${split.map((x) => `<span style="width:${x * 100}%"></span>`).join('')}</div><small>${split.map((x) => `${Math.round(x * 100)}%`).join(' · ')}</small></td>
+          <td>${fix(r.gank_kills / r.games)}</td><td>${pct(r.wins, r.games)}</td></tr>`;
+      }).join('')}</tbody>`
+    : none;
+
+  // Each player over every lane they played; "lane" is the one they played most.
+  const laners = [...Map.groupBy(rows.filter((r) => r.role !== 'JUNGLE'), (r) => r.player)].map(([player, rs]) => {
+    const t = Object.fromEntries(['games', 'wins', 'samples', 'ally_near', 'enemy_near', 'ganked', 'gank_kills', 'pressed', 'pressed_wins'].map((k) => [k, sum(rs, k)]));
+    return { player, lane: rs.reduce((x, y) => (y.games > x.games ? y : x)).role, ...t };
+  }).sort((x, y) => y.games - x.games);
+  $('jg-laners').innerHTML = laners.length
+    ? `<thead><tr><th>Player</th><th>Lane</th><th>Our jungler near</th><th>Their jungler near</th><th>Ganked</th><th>Gank kills</th><th>Win when out-pressured</th><th>Win otherwise</th></tr></thead>
+      <tbody>${laners.map((r, i) => `<tr class="${rise()}" style="--i:${i}"><td class="player">${who(byId(r.player))}</td><td>${roleName(r.lane)}</td>
+        <td>${share(r.ally_near, r.samples)}</td><td>${share(r.enemy_near, r.samples)}</td>
+        <td>${small(per(r.ganked, r.games), 'a game')}</td><td>${small(per(r.gank_kills, r.games), 'a game')}</td>
+        <td>${pct(r.pressed_wins, r.pressed)}<small>${r.pressed} games</small></td>
+        <td>${pct(r.wins - r.pressed_wins, r.games - r.pressed)}<small>${r.games - r.pressed} games</small></td></tr>`).join('')}</tbody>`
+    : none;
+}
+
 function renderTiming() {
   const tally = (keys, keyOf) => {
     const m = new Map(keys.map(([k, label]) => [k, { label, games: 0, wins: 0 }]));

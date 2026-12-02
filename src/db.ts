@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mvpOf, type Extracted, type StatRow } from './extract.ts';
 import { TILTED, type Tilt } from './tilt.ts';
+import type { Jungle } from './jungle.ts';
 
 const SCHEMA = `
   -- Owner settings (the player list); never dropped with the synced data.
@@ -57,6 +58,14 @@ const SCHEMA = `
     score REAL, from_min INTEGER, to_min INTEGER, kills INTEGER, deaths INTEGER, assists INTEGER, gpm_before INTEGER, gpm_after INTEGER,
     PRIMARY KEY (match_id, player)
   );
+  -- Jungle presence in laning phase, from the same timelines (see jungle.ts). Written with the tilt rows.
+  -- Laners: minutes sampled, minutes each jungler was near, ganks. Our jungler: minutes by each lane, kills it was in on.
+  CREATE TABLE IF NOT EXISTS jungle (
+    match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    player   TEXT NOT NULL,
+    samples INTEGER, ally_near INTEGER, enemy_near INTEGER, ganked INTEGER, gank_kills INTEGER, top INTEGER, mid INTEGER, bot INTEGER,
+    PRIMARY KEY (match_id, player)
+  );
 `;
 
 // Bump when SCHEMA changes. The match data is only a copy of Riot's, so an
@@ -76,7 +85,7 @@ export function openDb(path: string): Db {
   if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
   const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
   if (user_version !== SCHEMA_VERSION) {
-    db.exec('DROP TABLE IF EXISTS tilt; DROP TABLE IF EXISTS foes; DROP TABLE IF EXISTS stats; DROP TABLE IF EXISTS teams; DROP TABLE IF EXISTS matches; DROP TABLE IF EXISTS seen;');
+    db.exec('DROP TABLE IF EXISTS jungle; DROP TABLE IF EXISTS tilt; DROP TABLE IF EXISTS foes; DROP TABLE IF EXISTS stats; DROP TABLE IF EXISTS teams; DROP TABLE IF EXISTS matches; DROP TABLE IF EXISTS seen;');
     // Clearing the cursor makes the next pass backfill every match again.
     if (user_version >= LP_KEPT_FROM) db.exec("DELETE FROM state WHERE key = 'cursor'");
     else db.exec('DROP TABLE IF EXISTS lp; DROP TABLE IF EXISTS state;');
@@ -165,15 +174,25 @@ export function timelineTodo(db: Db, limit: number): string[] {
     ORDER BY start DESC LIMIT ?`).all(limit) as { id: string }[]).map((r) => r.id);
 }
 
-/** A row for each player of ours in the game; tiltOf is null when Riot had no timeline. */
-export function saveTilts(db: Db, matchId: string, tiltOf: ((player: string) => Tilt | null) | null) {
+/** Our players in a game and their roles. */
+export function rolesIn(db: Db, matchId: string) {
+  return db.prepare('SELECT player, role FROM stats WHERE match_id = ?').all(matchId) as { player: string; role: string | null }[];
+}
+
+/** What a timeline gave, a row for each player of ours; read is null when Riot had no timeline (tilt score left null). */
+export function saveTimeline(db: Db, matchId: string, read: ((player: string) => { tilt: Tilt | null; jungle: Jungle | null }) | null) {
   const ins = db.prepare(`INSERT OR REPLACE INTO tilt (match_id, player, score, from_min, to_min, kills, deaths, assists, gpm_before, gpm_after)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const jg = db.prepare(`INSERT OR REPLACE INTO jungle (match_id, player, samples, ally_near, enemy_near, ganked, gank_kills, top, mid, bot)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   db.exec('BEGIN IMMEDIATE');
   try {
-    for (const { player } of db.prepare('SELECT player FROM stats WHERE match_id = ?').all(matchId) as { player: string }[]) {
-      const t = tiltOf?.(player) ?? null;
-      ins.run(matchId, player, tiltOf ? (t?.score ?? 0) : null, t?.from ?? null, t?.to ?? null, t?.kills ?? null, t?.deaths ?? null,
+    for (const { player } of rolesIn(db, matchId)) {
+      const r = read?.(player);
+      const j = r?.jungle;
+      if (j) jg.run(matchId, player, j.samples, j.allyNear, j.enemyNear, j.ganked, j.gankKills, j.top, j.mid, j.bot);
+      const t = r?.tilt ?? null;
+      ins.run(matchId, player, read ? (t?.score ?? 0) : null, t?.from ?? null, t?.to ?? null, t?.kills ?? null, t?.deaths ?? null,
         t?.assists ?? null, t?.gpmBefore ?? null, t?.gpmAfter ?? null);
     }
     db.exec('COMMIT');
@@ -252,6 +271,15 @@ export function stats(db: Db, queue: number | null) {
   // Every team game, oldest first, as [start, duration, win]: the page buckets them in the viewer's time zone and finds streaks.
   const games = db.prepare(`SELECT m.start, m.duration, t.win FROM teams t JOIN matches m ON m.id = t.match_id ${where} ORDER BY m.start`)
     .all(...q).map((g) => [g.start, g.duration, g.win]);
+  // Laning-phase jungle presence per player and role; the page sums it by lane, jungler and laner.
+  const jungleRows = db.prepare(`
+    SELECT s.player, s.role, COUNT(*) games, SUM(t.win) wins, SUM(j.samples) samples, SUM(j.ally_near) ally_near, SUM(j.enemy_near) enemy_near,
+      SUM(j.ganked) ganked, SUM(j.gank_kills) gank_kills, SUM(j.top) top, SUM(j.mid) mid, SUM(j.bot) bot,
+      -- Games where their jungler was around more than ours, and the wins among them.
+      SUM(j.enemy_near > j.ally_near) pressed, SUM(CASE WHEN j.enemy_near > j.ally_near THEN t.win ELSE 0 END) pressed_wins
+    FROM jungle j JOIN stats s ON s.match_id = j.match_id AND s.player = j.player
+    JOIN teams t ON t.match_id = s.match_id AND t.team = s.team JOIN matches m ON m.id = s.match_id
+    ${where} AND s.role IS NOT NULL GROUP BY s.player, s.role`).all(...q);
   const champs = db.prepare(`
     SELECT s.player, s.champion, COUNT(*) games, SUM(t.win) wins
     FROM stats s JOIN matches m ON m.id = s.match_id JOIN teams t ON t.match_id = s.match_id AND t.team = s.team
@@ -318,5 +346,5 @@ export function stats(db: Db, queue: number | null) {
   const queues = db.prepare(`
     SELECT m.queue_id queue, COUNT(*) games FROM teams t JOIN matches m ON m.id = t.match_id
     GROUP BY m.queue_id ORDER BY games DESC`).all();
-  return { team, players, pairs, trios, lineups, records, games, recent, queues, champions, lp, roles, counters: counter };
+  return { jungle: jungleRows, team, players, pairs, trios, lineups, records, games, recent, queues, champions, lp, roles, counters: counter };
 }

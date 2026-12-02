@@ -5,7 +5,7 @@ export interface Timeline {
   info: {
     participants: { participantId: number; puuid: string }[];
     frames: {
-      participantFrames: Record<string, { totalGold: number }>;
+      participantFrames: Record<string, { totalGold: number; jungleMinionsKilled?: number; position?: { x: number; y: number } }>;
       events: { type: string; timestamp: number; killerId?: number; victimId?: number; assistingParticipantIds?: number[] }[];
     }[];
   };

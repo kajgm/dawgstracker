@@ -1,9 +1,10 @@
-import { getState, isSeen, resetIfPlayersChanged, saveGain, saveMatch, saveTilts, setState, stackedRanked, tiltedIn, timelineTodo, type Db } from './db.ts';
+import { getState, isSeen, resetIfPlayersChanged, saveGain, saveMatch, rolesIn, saveTimeline, setState, stackedRanked, tiltedIn, timelineTodo, type Db } from './db.ts';
 import { credit, LADDER_QUEUE, ladder, type LeagueEntry, type Reading } from './lp.ts';
 import { extract, type Extracted, type Match } from './extract.ts';
 import { riot, RiotError } from './riot.ts';
 import { postGames } from './discord.ts';
 import { tilt, type Timeline } from './tilt.ts';
+import { jungle } from './jungle.ts';
 
 export interface SyncConfig {
   key: string;
@@ -113,7 +114,7 @@ export async function syncOnce(db: Db, cfg: SyncConfig) {
   }
 }
 
-/** Scores tilt for Summoner's Rift games without it yet, from their timelines. */
+/** Scores tilt and jungle presence for Summoner's Rift games without them yet, from their timelines. */
 async function readTimelines(db: Db, cfg: SyncConfig, names: Map<string, string>) {
   const puuidOf = new Map([...names].map(([puuid, player]) => [player, puuid]));
   const ids = timelineTodo(db, TIMELINES_PER_PASS);
@@ -125,7 +126,16 @@ async function readTimelines(db: Db, cfg: SyncConfig, names: Map<string, string>
     } catch (err) {
       if (!(err instanceof RiotError && err.status === 404)) throw err;
     }
-    saveTilts(db, id, tl && ((player) => (puuidOf.has(player) ? tilt(tl, puuidOf.get(player)!) : null)));
+    if (!tl) {
+      saveTimeline(db, id, null);
+    } else {
+      const ours = rolesIn(db, id).flatMap((r) => (puuidOf.has(r.player) ? [{ ...r, puuid: puuidOf.get(r.player)! }] : []));
+      const jg = jungle(tl, ours);
+      saveTimeline(db, id, (player) => ({
+        tilt: puuidOf.has(player) ? tilt(tl!, puuidOf.get(player)!) : null,
+        jungle: jg.get(player) ?? null,
+      }));
+    }
     status.done++;
   }
 }

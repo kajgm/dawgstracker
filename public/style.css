@@ -197,6 +197,19 @@ th[aria-sort='ascending'] .sort::after { content: '↑'; }
 /* The sticky name cell stays opaque on hover, or cells scrolled under it show through. */
 .pairs tbody tr:hover td:first-child { background: var(--color-paper-2); }
 .legend { margin: var(--space-sm) 0 0; }
+/* Jungle: ours vs theirs as two bars from a shared centre, and a jungler's laning minutes as one stacked bar. */
+#panel-jungle td small { display: block; color: var(--color-muted); font-size: var(--text-xs); }
+#panel-jungle .label.sub { margin: var(--space-lg) 0 var(--space-sm); }
+.vs { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; width: 220px; margin-left: auto; }
+.vs span { height: 8px; border-radius: 2px; max-width: 100%; }
+.vs .us { justify-self: end; background: var(--color-win); }
+.vs .them { background: var(--color-loss); }
+.net.up { color: var(--color-win); }
+.net.down { color: var(--color-loss); }
+.split { display: flex; height: 10px; width: 260px; border-radius: 3px; overflow: hidden; margin-left: auto; background: var(--color-paper-3); }
+.split span:nth-child(1), .sw--top { background: oklch(70% 0.1 150); }
+.split span:nth-child(2), .sw--mid { background: oklch(75% 0.11 85); }
+.split span:nth-child(3), .sw--bot { background: oklch(70% 0.12 300); }
 .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin: 0 var(--space-2xs) 0 var(--space-sm); }
 .sw:first-child { margin-left: 0; }
 .sw--up { background: color-mix(in oklab, var(--color-win) 55%, transparent); }
