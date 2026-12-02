@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extract, type Match, type Participant } from '../src/extract.ts';
-import { isSeen, openDb, resetIfPlayersChanged, saveGain, saveMatch, saveTimeline, stackedRanked, stats, tiltedIn, timelineTodo } from '../src/db.ts';
+import { deathMap, isSeen, openDb, resetIfPlayersChanged, saveGain, saveMatch, saveTimeline, stackedRanked, stats, tiltedIn, timelineTodo } from '../src/db.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -291,4 +291,26 @@ test('jungle presence adds up per player and role, with wins when out-pressured'
   const jg = rows.find((r) => r.role === 'JUNGLE')!;
   assert.deepEqual([jg.top, jg.mid, jg.bot], [6, 8, 8]);
   assert.equal(stats(db, 450).jungle.length, 0); // filtered by mode like everything else
+});
+
+test('a timeline read before flow existed is read again; flow and deaths come back by mode', () => {
+  const db = openDb(':memory:');
+  saveMatch(db, 'NA1_1', extract(sr(['a', 'b', 'c', 'd', 'e']), us));
+  // Read before flow existed: tilt rows only.
+  db.prepare("INSERT INTO tilt (match_id, player, score) VALUES ('NA1_1', 'A#NA1', 0)").run();
+  assert.deepEqual(timelineTodo(db, 10), ['NA1_1']);
+  const gold = Array.from({ length: 20 }, (_, m) => m * 300); // +4,500 at 15:00
+  saveTimeline(db, 'NA1_1', () => ({ tilt: null, jungle: null }), {
+    gold, firsts: { blood: 1, tower: 0, dragon: 1, grubs: null, herald: null, baron: null },
+    deaths: [{ player: 'A#NA1', at: 300, x: 100, y: 14800 }, { player: 'A#NA1', at: 1600, x: 14000, y: 200 }],
+  });
+  assert.deepEqual(timelineTodo(db, 10), []);
+  const { flow } = stats(db, null);
+  assert.deepEqual(flow.at15, { n: 1, avg: 4500 });
+  assert.deepEqual(flow.throw, { n: 1, wins: 1 }); // ahead and won: not a throw
+  assert.deepEqual(flow.firsts.find((f) => f.key === 'dragon'), { key: 'dragon', n: 1, took: 1, tookWins: 1, otherWins: 0 });
+  // Deaths binned: top left early, bottom right late.
+  assert.deepEqual(deathMap(db, null).bins.sort(), [['A#NA1', 0, 39, 0, 1], ['A#NA1', 37, 0, 2, 1]]);
+  assert.deepEqual(deathMap(db, 450).bins, []);
+  assert.equal(stats(db, null).form['A#NA1'].length, 1);
 });

@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mvpOf, type Extracted, type StatRow } from './extract.ts';
 import { TILTED, type Tilt } from './tilt.ts';
 import type { Jungle } from './jungle.ts';
+import { MAP, summarize, type Flow } from './flow.ts';
 
 const SCHEMA = `
   -- Owner settings (the player list); never dropped with the synced data.
@@ -66,6 +67,20 @@ const SCHEMA = `
     samples INTEGER, ally_near INTEGER, enemy_near INTEGER, ganked INTEGER, gank_kills INTEGER, top INTEGER, mid INTEGER, bot INTEGER,
     PRIMARY KEY (match_id, player)
   );
+  -- How the game went, from the same timelines (see flow.ts): our gold lead each minute (a JSON array) and who took each
+  -- first objective (1 us, 0 them, null nobody). Its row marks a game's timeline as read; gold is null when Riot had none.
+  CREATE TABLE IF NOT EXISTS flow (
+    match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    team     TEXT NOT NULL,
+    gold TEXT, first_blood INTEGER, first_tower INTEGER, first_dragon INTEGER, first_grubs INTEGER, first_herald INTEGER, first_baron INTEGER,
+    PRIMARY KEY (match_id, team)
+  );
+  -- Where our players died, seconds in, turned so our base is bottom left.
+  CREATE TABLE IF NOT EXISTS deaths (
+    match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    player TEXT NOT NULL, at INTEGER NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS deaths_match ON deaths(match_id);
 `;
 
 // Bump when SCHEMA changes. The match data is only a copy of Riot's, so an
@@ -85,7 +100,7 @@ export function openDb(path: string): Db {
   if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
   const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
   if (user_version !== SCHEMA_VERSION) {
-    db.exec('DROP TABLE IF EXISTS jungle; DROP TABLE IF EXISTS tilt; DROP TABLE IF EXISTS foes; DROP TABLE IF EXISTS stats; DROP TABLE IF EXISTS teams; DROP TABLE IF EXISTS matches; DROP TABLE IF EXISTS seen;');
+    db.exec('DROP TABLE IF EXISTS deaths; DROP TABLE IF EXISTS flow; DROP TABLE IF EXISTS jungle; DROP TABLE IF EXISTS tilt; DROP TABLE IF EXISTS foes; DROP TABLE IF EXISTS stats; DROP TABLE IF EXISTS teams; DROP TABLE IF EXISTS matches; DROP TABLE IF EXISTS seen;');
     // Clearing the cursor makes the next pass backfill every match again.
     if (user_version >= LP_KEPT_FROM) db.exec("DELETE FROM state WHERE key = 'cursor'");
     else db.exec('DROP TABLE IF EXISTS lp; DROP TABLE IF EXISTS state;');
@@ -168,9 +183,10 @@ export function saveMatch(db: Db, matchId: string, ex: Extracted | null) {
   }
 }
 
-/** Summoner's Rift games whose timeline hasn't been read yet, newest first. */
+/** Summoner's Rift games whose timeline hasn't been read yet, newest first. A flow row marks one read, so games read
+ * before flow existed are read once more. */
 export function timelineTodo(db: Db, limit: number): string[] {
-  return (db.prepare(`SELECT id FROM matches m WHERE map_id = 11 AND NOT EXISTS (SELECT 1 FROM tilt t WHERE t.match_id = m.id)
+  return (db.prepare(`SELECT id FROM matches m WHERE map_id = 11 AND NOT EXISTS (SELECT 1 FROM flow f WHERE f.match_id = m.id)
     ORDER BY start DESC LIMIT ?`).all(limit) as { id: string }[]).map((r) => r.id);
 }
 
@@ -179,8 +195,10 @@ export function rolesIn(db: Db, matchId: string) {
   return db.prepare('SELECT player, role FROM stats WHERE match_id = ?').all(matchId) as { player: string; role: string | null }[];
 }
 
-/** What a timeline gave, a row for each player of ours; read is null when Riot had no timeline (tilt score left null). */
-export function saveTimeline(db: Db, matchId: string, read: ((player: string) => { tilt: Tilt | null; jungle: Jungle | null }) | null) {
+/** What a timeline gave: a row for each player of ours, the game's flow and our deaths. read is null when Riot had no
+ * timeline (tilt score and gold left null). */
+export function saveTimeline(db: Db, matchId: string, read: ((player: string) => { tilt: Tilt | null; jungle: Jungle | null }) | null,
+  flow: Flow | null = null) {
   const ins = db.prepare(`INSERT OR REPLACE INTO tilt (match_id, player, score, from_min, to_min, kills, deaths, assists, gpm_before, gpm_after)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const jg = db.prepare(`INSERT OR REPLACE INTO jungle (match_id, player, samples, ally_near, enemy_near, ganked, gank_kills, top, mid, bot)
@@ -195,6 +213,15 @@ export function saveTimeline(db: Db, matchId: string, read: ((player: string) =>
       ins.run(matchId, player, read ? (t?.score ?? 0) : null, t?.from ?? null, t?.to ?? null, t?.kills ?? null, t?.deaths ?? null,
         t?.assists ?? null, t?.gpmBefore ?? null, t?.gpmAfter ?? null);
     }
+    // Summoner's Rift has one team of ours a game.
+    const { team } = db.prepare('SELECT team FROM teams WHERE match_id = ?').get(matchId) as { team: string };
+    const f = flow?.firsts;
+    db.prepare(`INSERT OR REPLACE INTO flow (match_id, team, gold, first_blood, first_tower, first_dragon, first_grubs, first_herald, first_baron)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(matchId, team, flow ? JSON.stringify(flow.gold) : null,
+      f?.blood ?? null, f?.tower ?? null, f?.dragon ?? null, f?.grubs ?? null, f?.herald ?? null, f?.baron ?? null);
+    db.prepare('DELETE FROM deaths WHERE match_id = ?').run(matchId);
+    const death = db.prepare('INSERT INTO deaths (match_id, player, at, x, y) VALUES (?, ?, ?, ?, ?)');
+    for (const d of flow?.deaths ?? []) death.run(matchId, d.player, d.at, d.x, d.y);
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');
@@ -206,6 +233,18 @@ export function saveTimeline(db: Db, matchId: string, read: ((player: string) =>
 export function tiltedIn(db: Db, matchId: string) {
   return db.prepare(`SELECT player, from_min, to_min, kills, deaths, assists FROM tilt WHERE match_id = ? AND score >= ? ORDER BY score DESC`)
     .all(matchId, TILTED) as { player: string; from_min: number; to_min: number; kills: number; deaths: number; assists: number }[];
+}
+
+// The death map: deaths binned on a GRID x GRID map, by game phase (0 to 14:00, 1 to 25:00, 2 after).
+const GRID = 40;
+/** Our players' deaths for the Deaths tab, as [player, i, j, phase, count]; i runs left to right and j bottom to top. */
+export function deathMap(db: Db, queue: number | null) {
+  const cell = (c: string) => `MIN(${GRID - 1}, MAX(0, d.${c} * ${GRID} / ${MAP}))`;
+  const bins = db.prepare(`
+    SELECT d.player, ${cell('x')} i, ${cell('y')} j, CASE WHEN d.at < 840 THEN 0 WHEN d.at < 1500 THEN 1 ELSE 2 END phase, COUNT(*) n
+    FROM deaths d JOIN matches m ON m.id = d.match_id WHERE (? IS NULL OR m.queue_id = ?)
+    GROUP BY d.player, i, j, phase`).all(queue, queue) as { player: string; i: number; j: number; phase: number; n: number }[];
+  return { grid: GRID, bins: bins.map((b) => [b.player, b.i, b.j, b.phase, b.n]) };
 }
 
 // What mvpOf reads, from stats s.
@@ -294,6 +333,18 @@ export function stats(db: Db, queue: number | null) {
     FROM jungle j JOIN stats s ON s.match_id = j.match_id AND s.player = j.player
     JOIN teams t ON t.match_id = s.match_id AND t.team = s.team JOIN matches m ON m.id = s.match_id
     ${where} AND s.role IS NOT NULL GROUP BY s.player, s.role`).all(...q);
+  // Each player's last 119 games, oldest first, as [win, kills, deaths, assists]: the page's rolling 20 over the last 100.
+  const form = Object.fromEntries([...Map.groupBy(db.prepare(`
+    SELECT s.player, t.win, s.kills, s.deaths, s.assists
+    FROM stats s JOIN teams t ON t.match_id = s.match_id AND t.team = s.team JOIN matches m ON m.id = s.match_id
+    ${where} ORDER BY m.start`).all(...q) as { player: string; win: number; kills: number; deaths: number; assists: number }[], (r) => r.player)]
+    .map(([player, rs]) => [player, rs.slice(-119).map((r) => [r.win, r.kills, r.deaths, r.assists])]));
+  // Gold leads and first objectives, from the games whose timeline Riot had.
+  const flow = summarize((db.prepare(`
+    SELECT f.gold, t.win, f.first_blood blood, f.first_tower tower, f.first_dragon dragon, f.first_grubs grubs, f.first_herald herald, f.first_baron baron
+    FROM flow f JOIN teams t ON t.match_id = f.match_id AND t.team = f.team JOIN matches m ON m.id = f.match_id
+    ${where} AND f.gold IS NOT NULL`).all(...q) as Record<string, number | string | null>[]).map(({ gold, win, ...firsts }) =>
+    ({ gold: JSON.parse(gold as string) as number[], win: win as number, firsts: firsts as Flow['firsts'] })));
   const champs = db.prepare(`
     SELECT s.player, s.champion, COUNT(*) games, SUM(t.win) wins
     FROM stats s JOIN matches m ON m.id = s.match_id JOIN teams t ON t.match_id = s.match_id AND t.team = s.team
@@ -360,5 +411,5 @@ export function stats(db: Db, queue: number | null) {
   const queues = db.prepare(`
     SELECT m.queue_id queue, COUNT(*) games FROM teams t JOIN matches m ON m.id = t.match_id
     GROUP BY m.queue_id ORDER BY games DESC`).all();
-  return { jungle: jungleRows, team, players, pairs, trios, lineups, records, games, rosters, recent, queues, champions, lp, roles, counters: counter };
+  return { flow, form, jungle: jungleRows, team, players, pairs, trios, lineups, records, games, rosters, recent, queues, champions, lp, roles, counters: counter };
 }

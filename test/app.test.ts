@@ -70,6 +70,8 @@ test('public pages and stats still serve, writes outside admin are refused', asy
   const s = await serve({});
   assert.equal((await s.call('GET', '/api/stats')).status, 200);
   assert.equal((await s.call('GET', '/admin')).status, 200);
+  assert.equal((await s.call('GET', '/api/deaths?queue=440')).status, 200);
+  assert.equal((await s.call('GET', '/api/deaths?queue=x')).status, 400);
   assert.equal((await s.call('POST', '/api/stats')).status, 405);
   assert.equal((await s.call('GET', '/..%2fsrc%2fapp.ts')).status, 404);
   await s.close();

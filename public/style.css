@@ -144,7 +144,7 @@ td.combo > span { display: inline-flex; align-items: center; vertical-align: mid
 .tabs button[aria-selected='true'] { color: var(--color-ink); }
 .tabs button:focus-visible { outline-offset: -2px; }
 /* The ink slides under the chosen tab: a 1px bar moved and stretched with transform only. */
-.tabs__ink { position: absolute; left: 0; bottom: 0; width: 1px; height: 2px; background: var(--color-accent); transform-origin: left; transform: translateX(var(--x, 0)) scaleX(var(--w, 0)); transition: transform var(--dur-long) var(--ease-out); }
+.tabs__ink { position: absolute; left: 0; top: 0; width: 1px; height: 2px; background: var(--color-accent); transform-origin: left; transform: translate(var(--x, 0), var(--y, 0)) scaleX(var(--w, 0)); transition: transform var(--dur-long) var(--ease-out); }
 .pane { padding: var(--space-md) var(--space-lg) var(--space-lg); }
 .pane.is-entering { animation: enter var(--dur-short) var(--ease-out) both; }
 @keyframes enter { from { opacity: 0; transform: translateY(6px); } }
@@ -210,7 +210,56 @@ th[aria-sort='ascending'] .sort::after { content: '↑'; }
 /* The sticky name cell stays opaque on hover, or cells scrolled under it show through. */
 .pairs tbody tr:hover td:first-child { background: var(--color-paper-2); }
 .legend { margin: var(--space-sm) 0 0; }
-/* Jungle: ours vs theirs as two bars from a shared centre, and a jungler's laning minutes as one stacked bar. */
+/* Wide screens: the tabs wrap onto a second row rather than hiding the last ones off a scroll a mouse can't see.
+   Narrow screens keep the sideways swipe. */
+@media (min-width: 60.01rem) { .tabs { flex-wrap: wrap; } }
+/* Chart marks: --color-win/--color-loss one step darker, validated as a pair for the dark panel. Text keeps the text colours. */
+:root { --mark-win: #45a8d2; --mark-loss: #df695e; }
+.axis { stroke: var(--color-rule-2); stroke-width: 1; }
+.tick { fill: var(--color-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.tick--ink { fill: var(--color-ink); font-size: 12px; }
+/* Stat tiles: a figure with a line under it. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: var(--space-md); margin-bottom: var(--space-md); }
+.tiles > .none { color: var(--color-muted); font-size: var(--text-sm); }
+.tile { padding: var(--space-md); background: var(--color-paper-3); border-radius: var(--radius-control); }
+.tile h3 { margin: 0 0 var(--space-2xs); font-size: var(--text-sm); font-weight: 500; color: var(--color-muted); }
+.tile__v { margin: 0; font-size: var(--text-2xl); font-weight: 600; }
+.tile__sub { margin: var(--space-3xs) 0 0; color: var(--color-muted); font-size: var(--text-xs); }
+/* Form: one small chart a player, all on one scale. */
+.trends__head { display: flex; align-items: center; gap: var(--space-md); flex-wrap: wrap; margin: var(--space-lg) 0 var(--space-sm); }
+.trends__head .seg--sub { margin: 0; }
+.multiples { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: var(--space-md); }
+.multiples > .none { color: var(--color-muted); font-size: var(--text-sm); }
+.sm { padding: var(--space-sm) var(--space-md) var(--space-xs); background: var(--color-paper-3); border-radius: var(--radius-control); min-width: 0; }
+.sm.rise { animation: enter var(--dur-short) var(--ease-out) both; animation-delay: calc(var(--i) * 30ms); }
+.sm h4 { display: flex; justify-content: space-between; gap: var(--space-xs); margin: 0 0 var(--space-2xs); font-size: var(--text-sm); font-weight: 600; }
+.sm h4 span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm h4 span:last-child { color: var(--color-muted); font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sm svg, .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+/* Gold & objectives */
+.flow { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--space-md); align-items: start; }
+.chart { padding: var(--space-md); background: var(--color-paper-3); border-radius: var(--radius-control); min-width: 0; }
+.chart h3 { margin: 0 0 var(--space-xs); }
+.chart__read { min-height: 1.4em; margin: var(--space-xs) 0 0; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.cross { stroke: var(--color-ink); stroke-opacity: 0; stroke-width: 1; }
+.cross.is-on { stroke-opacity: 0.35; }
+.key { display: flex; gap: var(--space-md); margin: var(--space-2xs) 0 0; color: var(--color-muted); font-size: var(--text-xs); }
+.key i { display: inline-block; width: 14px; height: 2px; margin-right: 6px; border-radius: 1px; vertical-align: middle; }
+.key--win { background: var(--mark-win); }
+.key--loss { background: var(--mark-loss); }
+/* Deaths: a density map on the minimap, one hue, and the same counts by area beside it. */
+.deaths { display: grid; grid-template-columns: minmax(0, 512px) minmax(0, 1fr); gap: var(--space-lg); align-items: start; }
+.map { position: relative; width: 100%; max-width: 512px; aspect-ratio: 1; overflow: hidden; border-radius: var(--radius-control); background: var(--color-paper-3); }
+.map img, .map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.map img { opacity: 0.55; filter: saturate(0.4); }
+.map img:not([src]) { display: none; }
+.scale { display: flex; align-items: center; gap: var(--space-xs); margin: var(--space-xs) 0 0; color: var(--color-muted); font-size: var(--text-xs); }
+.scale span { width: 140px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, rgb(223 105 94 / 0.12), rgb(223 105 94 / 0.95)); }
+#zones-title { margin: 0 0 var(--space-xs); }
+@media (max-width: 60rem) {
+  .flow, .deaths { grid-template-columns: minmax(0, 1fr); }
+}
+/* Jungle: ally vs enemy as two bars from a shared centre, and a jungler's laning minutes as one stacked bar. */
 #panel-jungle td small { display: block; color: var(--color-muted); font-size: var(--text-xs); }
 #panel-jungle .label.sub { margin: var(--space-lg) 0 var(--space-sm); }
 #panel-jungle .mid { text-align: center; }

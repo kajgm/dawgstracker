@@ -1,4 +1,5 @@
 import { queueName } from './queues.js';
+import { rolling, sessionStats, zone, ZONES } from './calc.js';
 
 const MIN_MODE_GAMES = 10;
 // Normal Draft, Ranked Solo/Duo, Ranked Flex, Clash, Ranked 5s: modes with a pick order.
@@ -98,7 +99,7 @@ function sortRows(table, cols, rows) {
   });
 }
 
-const TABS = ['players', 'shares', 'pairs', 'champs', 'roles', 'counters', 'records', 'timing', 'jungle', 'recent'];
+const TABS = ['players', 'shares', 'pairs', 'champs', 'roles', 'counters', 'records', 'timing', 'jungle', 'flow', 'deaths', 'recent'];
 const ROLES = [['TOP', 'Top'], ['JUNGLE', 'Jungle'], ['MIDDLE', 'Mid'], ['BOTTOM', 'Bot'], ['UTILITY', 'Support']];
 const roleName = (r) => ROLES.find(([k]) => k === r)?.[1] ?? r;
 
@@ -247,6 +248,7 @@ function renderStats() {
   [...$('figs').querySelectorAll('dd')].forEach((dd, i) => count(dd, figs[i][0], figs[i][1], figs[i][2]));
 
   renderTables();
+  renderTrends();
 
   // Together
   const pair = new Map(pairs.flatMap((r) => [[`${r.a}|${r.b}`, r], [`${r.b}|${r.a}`, r]]));
@@ -277,7 +279,9 @@ function renderStats() {
   renderCounters();
   renderRecords();
   renderTiming();
+  renderSessions();
   renderJungle();
+  renderFlow();
 
   // Champion synergies
   for (const [id, rows] of [['duos', data.champions.duos], ['trios', data.champions.trios]]) {
@@ -482,15 +486,203 @@ function renderTiming() {
     ['Start time', tally(HOURS.map((h) => [h, `${hour(h)} to ${hour((h + 3) % 24)}`]), ([t]) => Math.floor(new Date(t).getHours() / 3) * 3)],
   ];
   $('timing').innerHTML = data.games.length
-    ? cards.map(([title, rows], i) => {
-      // Mark the best and worst bucket that has 3 games or more.
-      const ranked = rows.filter((r) => r.games >= 3).sort((a, b) => b.wins / b.games - a.wins / a.games);
-      const mark = (r) => (ranked.length < 2 ? '' : r === ranked[0] ? 'is-best' : r === ranked.at(-1) ? 'is-worst' : '');
-      return `<div class="card ${rise()}" style="--i:${i}"><h3>${title}</h3><ol class="bars">${rows.map((r) => `<li class="${mark(r)}"
-        title="${esc(r.label)}: ${r.wins} won, ${r.games - r.wins} lost"><b>${esc(r.label)}</b><em>${pct(r.wins, r.games)}</em>
-        <span class="meter"><span style="--v:${r.wins / r.games}"></span></span><small>${r.games} games</small></li>`).join('')}</ol></div>`;
-    }).join('')
+    ? cards.map(([title, rows], i) => barCard(i, title, rows)).join('')
     : '<p class="none">No team games here yet.</p>';
+}
+
+/** Win-rate bars, [{ label, games, wins }], marking the best and worst row that has 3 games or more. */
+function bars(rows) {
+  const ranked = rows.filter((r) => r.games >= 3).sort((a, b) => b.wins / b.games - a.wins / a.games);
+  const mark = (r) => (ranked.length < 2 ? '' : r === ranked[0] ? 'is-best' : r === ranked.at(-1) ? 'is-worst' : '');
+  return rows.map((r) => `<li class="${mark(r)}"
+    title="${esc(r.label)}: ${r.wins} won, ${r.games - r.wins} lost"><b>${esc(r.label)}</b><em>${pct(r.wins, r.games)}</em>
+    <span class="meter"><span style="--v:${r.wins / r.games}"></span></span><small>${r.games} games</small></li>`).join('');
+}
+const barCard = (i, title, rows, note = '') =>
+  `<div class="card ${rise()}" style="--i:${i}"><h3>${title}${note ? `<small>${note}</small>` : ''}</h3><ol class="bars">${bars(rows)}</ol></div>`;
+const tile = (title, value, note) => `<div class="tile"><h3>${title}</h3><p class="tile__v">${value}</p><p class="tile__sub">${note}</p></div>`;
+
+/** Sessions: runs of games less than an hour apart (calc.js), over every team game in the mode. */
+function renderSessions() {
+  const s = sessionStats(data.games);
+  const l2 = s.after.losses2;
+  $('sess-tiles').innerHTML = s.sessions
+    ? [tile('Sessions', s.sessions, `${fix(s.games / s.sessions)} games a session`),
+      tile('Winning sessions', s.winning, `${s.losing} losing, ${s.even} even`),
+      tile('After 2 losses in a row', pct(l2.w, l2.n), `won the next game, ${l2.n} games`)].join('')
+    : '';
+  const rows = (list) => list.map(([label, b]) => ({ label, games: b.n, wins: b.w })).filter((r) => r.games);
+  const cards = [
+    ['Game of the session', rows(['1st', '2nd', '3rd', '4th', '5th', '6th or later'].map((l, i) => [l, s.byIndex[i]]))],
+    ['After the last game', rows([['After a win', s.after.win], ['After a loss', s.after.loss], ['After 2 wins in a row', s.after.wins2], ['After 2 losses in a row', l2]]), 'same session'],
+    ['Session length', rows([['1 game', s.byLength[0]], ['2–3 games', s.byLength[1]], ['4–5 games', s.byLength[2]], ['6 or more', s.byLength[3]]]), 'win rate of their games'],
+  ];
+  $('sessions').innerHTML = s.sessions ? cards.map(([title, r, note], i) => barCard(i, title, r, note)).join('') : '<p class="none">No team games here yet.</p>';
+}
+
+/** Form: each player's rolling 20-game win rate or KDA over their last 100 games, one small chart each, all on one scale. */
+const TREND_SIZE = 20;
+const TREND_SHOWN = 100;
+const TW = 260, TH = 84, TPAD = 40; // viewBox; the right TPAD holds the reference label
+let trendView = 'wr';
+function renderTrends() {
+  for (const b of $('trend-views').children) b.setAttribute('aria-pressed', b.dataset.view === trendView);
+  const wr = trendView === 'wr';
+  const series = data.players.map((p) => {
+    const r = rolling(data.form[p.player] ?? [], TREND_SIZE);
+    return { p, v: (wr ? r.winRate : r.kda).slice(-TREND_SHOWN) };
+  }).filter((s) => s.v.length >= 2);
+  if (!series.length) return void ($('trends').innerHTML = `<p class="none">Form needs ${TREND_SIZE + 1} games or more by a player here.</p>`);
+  const all = series.flatMap((s) => s.v);
+  const [lo, hi] = wr ? [Math.min(0.3, Math.floor(Math.min(...all) * 10) / 10), Math.max(0.7, Math.ceil(Math.max(...all) * 10) / 10)]
+    : [0, Math.ceil(Math.max(...all))];
+  const ref = wr ? 0.5 : (data.team.kills + data.team.assists) / Math.max(data.team.deaths, 1);
+  const fmt = (v) => (wr ? `${Math.round(v * 100)}%` : fix(v, 2));
+  const y = (v) => TH - 6 - ((v - lo) / (hi - lo)) * (TH - 12);
+  $('trends').innerHTML = series.map(({ p, v }, i) => {
+    const x = (k) => (k / (v.length - 1)) * (TW - TPAD);
+    const d = v.map((val, k) => `${k ? 'L' : 'M'}${x(k).toFixed(1)},${y(val).toFixed(1)}`).join('');
+    const change = wr ? `${Math.round((v.at(-1) - v[0]) * 100)} pts` : fix(v.at(-1) - v[0], 2);
+    const now = `${fmt(v.at(-1))} now · ${v.at(-1) >= v[0] ? '+' : '−'}${change.replace('-', '')}`;
+    return `<div class="sm ${rise()}" style="--i:${i}"><h4><span>${esc(name(p.player))}</span><span data-now="${now}">${now}</span></h4>
+      <svg viewBox="0 0 ${TW} ${TH}" data-player="${esc(p.player)}" role="img" aria-label="${esc(name(p.player))}: ${wr ? 'win rate' : 'KDA'} over the last ${TREND_SIZE} games, ${fmt(v[0])} to ${fmt(v.at(-1))}">
+        <line class="axis" x1="0" x2="${TW - TPAD}" y1="${y(ref)}" y2="${y(ref)}"></line>
+        <text class="tick" x="${TW - TPAD + 6}" y="${y(ref) + 3}">${wr ? '50%' : `team ${fix(ref, 1)}`}</text>
+        <path d="${d}" fill="none" stroke="var(--mark-win)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></path>
+        <circle cx="${x(v.length - 1)}" cy="${y(v.at(-1))}" r="4" fill="var(--mark-win)" stroke="var(--color-paper-3)" stroke-width="2"></circle>
+        <rect width="${TW - TPAD}" height="${TH}" fill="transparent"></rect>
+      </svg></div>`;
+  }).join('');
+  // Hover: the dot follows the pointer and the header reads that point.
+  for (const svg of $('trends').querySelectorAll('svg')) {
+    const v = series.find((s) => s.p.player === svg.dataset.player).v;
+    const dot = svg.querySelector('circle'), label = svg.parentElement.querySelector('[data-now]');
+    const x = (k) => (k / (v.length - 1)) * (TW - TPAD);
+    svg.addEventListener('pointermove', (e) => {
+      const r = svg.getBoundingClientRect();
+      const k = Math.max(0, Math.min(v.length - 1, Math.round((((e.clientX - r.left) / r.width) * TW / (TW - TPAD)) * (v.length - 1))));
+      dot.setAttribute('cx', x(k)); dot.setAttribute('cy', y(v[k]));
+      label.textContent = `${fmt(v[k])} ${k === v.length - 1 ? 'now' : `${v.length - 1 - k} games ago`}`;
+    });
+    svg.addEventListener('pointerleave', () => {
+      dot.setAttribute('cx', x(v.length - 1)); dot.setAttribute('cy', y(v.at(-1)));
+      label.textContent = label.dataset.now;
+    });
+  }
+}
+
+/** Gold & objectives: gold leads and first objectives from the games whose timeline Riot had (src/flow.ts). */
+const FIRST_NAMES = { blood: 'First blood', tower: 'First tower', dragon: 'First dragon', grubs: 'First Voidgrubs', herald: 'Rift Herald', baron: 'First Baron' };
+const signedGold = (v) => (v == null ? "–" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${big(Math.abs(v))}`);
+function renderFlow() {
+  const f = data.flow;
+  if (!f.games) {
+    $('flow-tiles').innerHTML = '<p class="none">No Summoner’s Rift games with a timeline read here yet.</p>';
+    for (const id of ['gold-line', 'gold-bars', 'firsts']) $(id).innerHTML = '';
+    $('gold-read').textContent = '';
+    return;
+  }
+  $('flow-tiles').innerHTML = [
+    tile('Gold difference at 15:00', signedGold(f.at15.avg), `average, ${f.at15.n} games`),
+    tile('Comebacks', pct(f.comeback.wins, f.comeback.n), `won, when 3,000+ behind at 15:00 (${f.comeback.n} games)`),
+    tile('Throws', pct(f.throw.n - f.throw.wins, f.throw.n), `lost, when 3,000+ ahead at 15:00 (${f.throw.n} games)`),
+  ].join('');
+  $('gold-bars').innerHTML = bars(f.buckets.map((b) => ({ label: b.label, games: b.n, wins: b.wins })).filter((r) => r.games));
+  drawGold(f.curve);
+  const cell = (w, n) => (n ? heat(w, n, '') : '<td class="self">–</td>');
+  $('firsts').innerHTML = `<thead><tr><th>Objective</th><th>We took it first</th><th>Win when we did</th><th>Win when they did</th></tr></thead>
+    <tbody>${f.firsts.filter((r) => r.n).map((r, i) => `<tr class="${rise()}" style="--i:${i}"><td><b>${FIRST_NAMES[r.key]}</b></td>
+      <td><b>${pct(r.took, r.n)}</b><small>${r.took} of ${r.n} games</small></td>${cell(r.tookWins, r.took)}${cell(r.otherWins, r.n - r.took)}</tr>`).join('')}</tbody>`;
+}
+
+/** Average gold difference a minute, wins and losses, with a crosshair that reads each minute. */
+function drawGold({ win, loss }) {
+  const W = 640, H = 280, L = 44, B = 24, R = 76;
+  const last = Math.max(...[win, loss].map((c) => c.findLastIndex((v) => v != null)));
+  const top = Math.max(2000, Math.ceil(Math.max(...[...win, ...loss].filter((v) => v != null).map(Math.abs)) / 2000) * 2000);
+  const x = (m) => L + (m / Math.max(last, 1)) * (W - L - R), y = (v) => (H - B) / 2 - (v / top) * ((H - B) / 2 - 8);
+  const path = (c) => c.map((v, m) => (v == null ? '' : `${m && c[m - 1] != null ? 'L' : 'M'}${x(m).toFixed(1)},${y(v).toFixed(1)}`)).join('');
+  const ticks = [-top, -top / 2, 0, top / 2, top].map((v) => `<line class="axis" x1="${L}" x2="${x(last)}" y1="${y(v)}" y2="${y(v)}"${v ? ' opacity=".45"' : ''}></line>
+    <text class="tick" x="${L - 8}" y="${y(v) + 3}" text-anchor="end">${signedGold(v)}</text>`).join('');
+  const minutes = [0, 5, 10, 15, 20, 25, 30].filter((m) => m <= last).map((m) => `<text class="tick" x="${x(m)}" y="${H - 6}" text-anchor="middle">${m}:00</text>`).join('');
+  const end = (c, color, word) => {
+    const m = c.findLastIndex((v) => v != null);
+    return m < 0 ? '' : `<circle cx="${x(m)}" cy="${y(c[m])}" r="4" fill="${color}" stroke="var(--color-paper-3)" stroke-width="2"></circle>
+      <text x="${x(m) + 10}" y="${y(c[m]) + 4}" class="tick tick--ink">${word} ${signedGold(c[m])}</text>`;
+  };
+  const svg = $('gold-line');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('aria-label', `Average gold difference by minute: games we won end at ${signedGold(win[last])}, games we lost at ${signedGold(loss[last])}`);
+  svg.innerHTML = ticks + minutes +
+    `<path d="${path(win)}" fill="none" stroke="var(--mark-win)" stroke-width="2" stroke-linejoin="round"></path>
+    <path d="${path(loss)}" fill="none" stroke="var(--mark-loss)" stroke-width="2" stroke-linejoin="round"></path>` +
+    end(win, 'var(--mark-win)', 'Won') + end(loss, 'var(--mark-loss)', 'Lost') +
+    `<line class="cross" x1="0" x2="0" y1="8" y2="${H - B}"></line><rect x="${L}" width="${W - L - R}" height="${H}" fill="transparent"></rect>`;
+  const read = $('gold-read'), cross = svg.querySelector('.cross');
+  const idle = 'Point at the chart to read a minute.';
+  read.textContent = idle;
+  svg.onpointermove = (e) => {
+    const r = svg.getBoundingClientRect();
+    const m = Math.max(0, Math.min(last, Math.round((((e.clientX - r.left) / r.width) * W - L) / (W - L - R) * last)));
+    cross.setAttribute('x1', x(m)); cross.setAttribute('x2', x(m)); cross.classList.add('is-on');
+    read.textContent = `${m}:00 · games we won ${signedGold(win[m])} · games we lost ${signedGold(loss[m])}`;
+  };
+  svg.onpointerleave = () => { cross.classList.remove('is-on'); read.textContent = idle; };
+}
+
+/** Deaths: fetched when the tab opens (it's too big for the minute refresh), binned on the map by the server. */
+let deathWho = '';
+let deathPhase = 'all';
+let deathData = null; // { key, body }: refetched when the mode or the game count changes
+async function loadDeaths() {
+  const key = `${queue}|${data.team.games}`;
+  if (deathData?.key !== key) {
+    try {
+      const r = await fetch(`/api/deaths${queue ? `?queue=${encodeURIComponent(queue)}` : ''}`);
+      if (!r.ok) throw new Error(String(r.status));
+      const body = await r.json();
+      if (key !== `${queue}|${data.team.games}`) return; // the mode changed meanwhile; its own load draws
+      deathData = { key, body };
+    } catch {
+      $('zones').innerHTML = '<tbody><tr><td class="empty">The death map didn’t load. It tries again with the next refresh.</td></tr></tbody>';
+      return;
+    }
+  }
+  renderDeaths();
+}
+const PHASES = { all: 'whole game', 0: 'laning, to 14:00', 1: 'mid game, 14 to 25 min', 2: 'late game, after 25 min' };
+function renderDeaths() {
+  const { grid, bins } = deathData.body;
+  const who = [...new Set(bins.map((b) => b[0]))].sort((p, q) => data.players.findIndex((x) => x.player === p) - data.players.findIndex((x) => x.player === q));
+  if (deathWho && !who.includes(deathWho)) deathWho = '';
+  $('death-who').innerHTML = ['', ...who].map((p) => `<button type="button" data-p="${esc(p)}" aria-pressed="${p === deathWho}">${p ? esc(name(p)) : 'Everyone'}</button>`).join('');
+  for (const b of $('death-phase').children) b.setAttribute('aria-pressed', b.dataset.phase === deathPhase);
+  if (ddragon) $('map-img').src = `https://ddragon.leagueoflegends.com/cdn/${ddragon}/img/map/map11.png`;
+  const cells = new Map();
+  for (const [p, i, j, phase, n] of bins) {
+    if ((deathWho && p !== deathWho) || (deathPhase !== 'all' && phase !== Number(deathPhase))) continue;
+    cells.set(j * grid + i, (cells.get(j * grid + i) ?? 0) + n);
+  }
+  // One hue, more is stronger; j counts up from the bottom, the canvas down from the top.
+  const cv = $('death-heat'), g = cv.getContext('2d'), size = cv.width / grid;
+  g.clearRect(0, 0, cv.width, cv.height);
+  const max = Math.max(1, ...cells.values());
+  const byZone = new Map(ZONES.map((z) => [z, 0]));
+  for (const [k, n] of cells) {
+    const i = k % grid, j = Math.floor(k / grid);
+    g.fillStyle = `rgb(223 105 94 / ${(0.12 + 0.83 * (n / max) ** 0.7).toFixed(3)})`;
+    g.beginPath(); g.roundRect(i * size + 1, (grid - 1 - j) * size + 1, size - 2, size - 2, 3); g.fill();
+    const z = zone((i + 0.5) / grid, (j + 0.5) / grid);
+    byZone.set(z, byZone.get(z) + n);
+  }
+  const total = [...cells.values()].reduce((a, b) => a + b, 0);
+  const top = [...byZone].sort((a, b) => b[1] - a[1])[0];
+  cv.setAttribute('aria-label', total ? `Death map: ${total} deaths, the most in ${top[0].toLowerCase()} (${pct(top[1], total)})` : 'Death map: no deaths');
+  $('zones-title').textContent = `By area · ${deathWho ? name(deathWho) : 'Everyone'}, ${PHASES[deathPhase]}`;
+  $('zones').innerHTML = total
+    ? `<thead><tr><th>Area</th><th>Deaths</th><th>Share</th></tr></thead><tbody>${ZONES.map((z) => `<tr><td>${z}</td><td>${byZone.get(z)}</td>
+      <td>${pct(byZone.get(z), total)}<span class="meter"><span style="--v:${byZone.get(z) / total}"></span></span></td></tr>`).join('')}</tbody>`
+    : '<tbody><tr><td class="empty">No Summoner’s Rift deaths here yet.</td></tr></tbody>';
 }
 
 /** Counters: two views (team and roles together, or by player), picked in the row of buttons above the cards. */
@@ -596,6 +788,7 @@ function moveInk() {
   const b = document.querySelector(`[data-tab="${tab}"]`);
   const ink = $('ink');
   ink.style.setProperty('--x', `${b.offsetLeft}px`);
+  ink.style.setProperty('--y', `${b.offsetTop + b.offsetHeight - 2}px`); // under its row when the tabs wrap
   ink.style.setProperty('--w', b.offsetWidth);
 }
 
@@ -614,6 +807,7 @@ function showTab(next, focus) {
   }
   moveInk();
   saveUrl();
+  if (tab === 'deaths' && data) loadDeaths();
 }
 
 $('queues').addEventListener('click', (e) => {
@@ -650,6 +844,24 @@ $('counter-views').addEventListener('click', (e) => {
   counterView = b.dataset.view;
   saveUrl();
   if (data) renderCounters();
+});
+$('trend-views').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.dataset.view === trendView) return;
+  trendView = b.dataset.view;
+  if (data) renderTrends();
+});
+$('death-who').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || !deathData) return;
+  deathWho = b.dataset.p;
+  renderDeaths();
+});
+$('death-phase').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || !deathData) return;
+  deathPhase = b.dataset.phase;
+  renderDeaths();
 });
 for (const t of ['players', 'shares', 'jg-laners']) {
   $(t).addEventListener('click', (e) => {

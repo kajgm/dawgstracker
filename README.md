@@ -16,7 +16,7 @@ Customs (queue 0) and remakes are skipped.
 - No dependencies. Node 26 runs `src/*.ts` directly; `node:sqlite` stores the data in `$DATA_DIR/dawgs.db`; `public/` is a static page.
 - Every `SYNC_MINUTES` the server looks up each player's PUUID, lists their match IDs since the last pass (the first pass goes back as far as Riot keeps history), and fetches only the matches at least two listed players share. Each fetched match is recorded in `seen`, so no match is downloaded twice.
 - Calls are spaced 1.25 s apart to stay under a personal key's 100 requests / 2 minutes. The first backfill can take a while (about 50 matches a minute); the page shows progress.
-- Tilt and jungle presence read each Summoner's Rift game's timeline: one more call a game, up to 200 a pass, newest first, so the first backfill of them takes a few passes.
+- Tilt, jungle presence, gold leads, first objectives and deaths read each Summoner's Rift game's timeline: one more call a game, up to 200 a pass, newest first, so a backfill takes a few passes. A game counts as read once it has a `flow` row, so games read before that table existed are read once more.
 - Changing the player list wipes the data and backfills again, because the list decides which games count.
 - The match data is only a copy of Riot data: when the schema changes (`SCHEMA_VERSION` in `src/db.ts`) it is dropped and re-synced, never migrated. The LP history and rank readings are kept, since Riot cannot give them back.
 - LP: Riot keeps no per-game LP, so each pass also reads every player's ranks (Flex and Ranked 5s) and credits a ladder's change only when the games played on it since the last reading were all our 5-stack games in that queue. This history starts when tracking began and is lost when the player list changes.
@@ -49,7 +49,8 @@ npm test
 
 ## Endpoints
 
-- `GET /api/stats?queue=<queueId>`: team averages, per-player stats (with MVP and tilted counts), laning-phase jungle presence per player and role and share of team totals (damage, damage taken, gold, CS, kills, objective and tower damage, wards, vision), win rate of every pair of players, win rate per player and role, worst enemy champions (team, per lane role, per player), recent games and per-queue counts; omit `queue` for all modes.
+- `GET /api/stats?queue=<queueId>`: team averages, per-player stats (with MVP and tilted counts), laning-phase jungle presence per player and role and share of team totals (damage, damage taken, gold, CS, kills, objective and tower damage, wards, vision), win rate of every pair of players, win rate per player and role, worst enemy champions (team, per lane role, per player), recent games and per-queue counts, each player's last 119 games for the Form charts, and gold leads and first objectives; omit `queue` for all modes.
+- `GET /api/deaths?queue=<queueId>`: our players' deaths binned on a 40 x 40 Summoner's Rift map by game phase, for the Deaths tab (fetched only when it opens).
 - `GET /api/admin/players`, `PUT /api/admin/players` (`{"players": ["Name#TAG", ...]}`), `POST /api/admin/sync`: need `Authorization: Bearer $ADMIN_TOKEN`.
 - `GET /healthz`, `GET /version.json`.
 
