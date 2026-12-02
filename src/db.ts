@@ -159,6 +159,10 @@ export function stats(db: Db, queue: number | null) {
       AVG(t.kills) kills, AVG(t.deaths) deaths, AVG(t.assists) assists, AVG(t.damage) damage, AVG(t.gold) gold,
       AVG(t.towers) towers, AVG(t.dragons) dragons, AVG(t.barons) barons
     FROM teams t JOIN matches m ON m.id = t.match_id ${where}`).get(...q);
+  // Summoner's Rift and ARAM sides: teamId 100 is blue, 200 red. Arena teams are subteams, so they have none.
+  const sides = db.prepare(`SELECT t.team side, COUNT(*) games, SUM(t.win) wins FROM teams t JOIN matches m ON m.id = t.match_id
+    ${where} AND t.team IN ('100', '200') GROUP BY t.team ORDER BY t.team`).all(...q);
+  Object.assign(team!, { sides }); // with the team's other figures
   const players = db.prepare(`
     SELECT s.player, COUNT(*) games, SUM(t.win) wins, AVG(t.placement) placement,
       AVG(s.kills) kills, AVG(s.deaths) deaths, AVG(s.assists) assists,
@@ -207,9 +211,6 @@ export function stats(db: Db, queue: number | null) {
   // Every team game, oldest first, as [start, duration, win]: the page buckets them in the viewer's time zone and finds streaks.
   const games = db.prepare(`SELECT m.start, m.duration, t.win FROM teams t JOIN matches m ON m.id = t.match_id ${where} ORDER BY m.start`)
     .all(...q).map((g) => [g.start, g.duration, g.win]);
-  // Summoner's Rift and ARAM sides: teamId 100 is blue, 200 red. Arena teams are subteams, so they have none.
-  const sides = db.prepare(`SELECT t.team side, COUNT(*) games, SUM(t.win) wins FROM teams t JOIN matches m ON m.id = t.match_id
-    ${where} AND t.team IN ('100', '200') GROUP BY t.team ORDER BY t.team`).all(...q);
   const champs = db.prepare(`
     SELECT s.player, s.champion, COUNT(*) games, SUM(t.win) wins
     FROM stats s JOIN matches m ON m.id = s.match_id JOIN teams t ON t.match_id = s.match_id AND t.team = s.team
@@ -254,5 +255,5 @@ export function stats(db: Db, queue: number | null) {
   const queues = db.prepare(`
     SELECT m.queue_id queue, COUNT(*) games FROM teams t JOIN matches m ON m.id = t.match_id
     GROUP BY m.queue_id ORDER BY games DESC`).all();
-  return { team, players, pairs, trios, lineups, records, games, sides, recent, queues, champions, lp, roles, counters: counter };
+  return { team, players, pairs, trios, lineups, records, games, recent, queues, champions, lp, roles, counters: counter };
 }

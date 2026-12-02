@@ -214,7 +214,7 @@ function renderStats() {
   if (t.placement != null) figs.push(['Arena place', t.placement, small]);
   // Arena has no sides, so these only show where there are some. In draft, blue always picks first and red last.
   const draft = DRAFT_QUEUES.includes(Number(queue));
-  for (const s of data.sides) {
+  for (const s of t.sides) {
     const label = s.side === '100' ? (draft ? 'First pick (blue)' : 'Blue side win') : draft ? 'Last pick (red)' : 'Red side win';
     figs.push([label, (100 * s.wins) / s.games, (v) => `${Math.round(v)}%`]);
   }
