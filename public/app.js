@@ -338,6 +338,17 @@ function streaks(games) {
   }
   return { win: best[1], loss: best[0], now: run };
 }
+/** The longest winning and losing runs any one 5-player lineup had over the games it played together. */
+function lineupStreaks() {
+  const by = new Map();
+  for (const g of data.games) if (g[3] != null) by.set(g[3], [...(by.get(g[3]) ?? []), g]);
+  const best = { win: null, loss: null };
+  for (const [k, gs] of by) {
+    const s = streaks(gs);
+    for (const w of ['win', 'loss']) if (s[w] && s[w].n > (best[w]?.n ?? 0)) best[w] = { ...s[w], players: data.rosters[k] };
+  }
+  return best;
+}
 const span = (r) => (r.n < 2 ? day(r.start) : `${day(r.start)} to ${day(r.end)}`);
 // [key, title, format of the value]; the game-length ones have no player.
 const RECORDS = [
@@ -347,6 +358,7 @@ const RECORDS = [
 ];
 function renderRecords() {
   const s = streaks(data.games);
+  const l = lineupStreaks();
   const card = (i, title, value, line, sub, cls = '') => `<div class="card rec ${cls} ${rise()}" style="--i:${i}">
     <h3>${title}</h3><p class="rec__v">${value}</p><p class="rec__who">${line}</p><p class="rec__when">${sub}</p></div>`;
   $('streaks').innerHTML = s.now
@@ -354,6 +366,10 @@ function renderRecords() {
       ['Longest win streak', s.win, 'is-win'], ['Longest losing streak', s.loss, 'is-loss'],
       [`Current ${s.now.win ? 'win' : 'losing'} streak`, s.now, s.now.win ? 'is-win' : 'is-loss'],
     ].map(([title, r, cls], i) => card(i, title, r ? r.n : '–', r ? `${r.n === 1 ? 'game' : 'games'} in a row` : 'None yet', r ? span(r) : '', cls)).join('')
+      // A run of one game isn't a lineup streak, so those read as none.
+      + [['Lineup win streak', l.win, 'is-win'], ['Lineup losing streak', l.loss, 'is-loss']].map(([title, r, cls], i) => r?.n >= 2
+        ? card(i + 3, title, r.n, `<span class="rec__team">${r.players.map((id) => esc(name(id))).join(' · ')}</span>`, span(r), cls)
+        : card(i + 3, title, '–', 'None yet', 'Same five players, 2 games or more', cls)).join('')
     : '<p class="none">No team games here yet.</p>';
   $('records').innerHTML = RECORDS.filter(([k]) => data.records[k]).map(([k, title, f], i) => {
     const r = data.records[k];
