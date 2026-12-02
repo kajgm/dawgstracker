@@ -200,7 +200,8 @@ th[aria-sort='ascending'] .sort::after { content: '↑'; }
 /* Jungle: ours vs theirs as two bars from a shared centre, and a jungler's laning minutes as one stacked bar. */
 #panel-jungle td small { display: block; color: var(--color-muted); font-size: var(--text-xs); }
 #panel-jungle .label.sub { margin: var(--space-lg) 0 var(--space-sm); }
-.vs { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; width: 220px; margin-left: auto; }
+#panel-jungle .mid { text-align: center; }
+.vs { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; width: 220px; margin: 0 auto; }
 .vs span { height: 8px; border-radius: 2px; max-width: 100%; }
 .vs .us { justify-self: end; background: var(--color-win); }
 .vs .them { background: var(--color-loss); }
