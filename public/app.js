@@ -14,6 +14,8 @@ const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumF
 const big = (n) => (n == null ? '–' : compact.format(n));
 const small = (n) => (n == null ? '–' : Number(n).toFixed(1));
 const day = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const weekday = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const clock = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const ago = (iso) => {
   const m = Math.round((Date.now() - new Date(iso)) / 60000);
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
@@ -258,14 +260,20 @@ function renderStats() {
 
   renderLp();
 
-  // Recent games
+  // Recent games under a header for each day; one roster column a player, so the rows line up.
+  let lastDay = '';
   $('recent').innerHTML = recent.length
-    ? recent.map((g, i) => `<li class="${rise()} ${g.win ? 'win' : ''}" style="--i:${i}">
-        <span class="res">${g.placement != null ? `#${g.placement} place` : g.win ? 'Victory' : 'Defeat'}</span>
-        <span class="when"><span>${esc(queueName(g.queue))}</span><span>${day(g.start)}, ${mins(g.duration)}</span></span>
-        <span class="kda">${g.kills}/${g.deaths}/${g.assists}</span>
-        <span class="roster">${g.players.map((p) => `<span>${icon(p.champion)} ${esc(name(p.player))} <em>${p.kills}/${p.deaths}/${p.assists}</em></span>`).join('')}</span>
-      </li>`).join('')
+    ? recent.map((g, i) => {
+        const d = weekday(g.start);
+        const head = d === lastDay ? '' : `<li class="day">${(lastDay = d)}</li>`;
+        return `${head}<li class="game ${rise()} ${g.win ? 'win' : ''}" style="--i:${i}">
+        <div class="meta"><b>${g.placement != null ? `#${g.placement} place` : g.win ? 'Victory' : 'Defeat'}</b>
+          <span>${esc(queueName(g.queue))} · ${mins(g.duration)}</span><span class="at">${clock(g.start)}</span></div>
+        <ol class="roster">${g.players.map((p) => `<li class="${p.mvp ? 'mvp' : ''}" title="${esc(name(p.player))}, ${esc(p.champion)}${p.mvp ? ', MVP' : ''}">
+          ${p.mvp ? '<span class="tag">MVP</span>' : ''}${icon(p.champion)}<b>${esc(name(p.player))}</b><em>${p.kills}/${p.deaths}/${p.assists}</em></li>`).join('')}</ol>
+        <div class="tot"><span>Team</span><b>${g.kills}/${g.deaths}/${g.assists}</b></div>
+      </li>`;
+      }).join('')
     : '<li class="empty">No team games here yet.</li>';
 
   showTab(tab, false);

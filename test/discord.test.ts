@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gameEmbeds, mvpScore } from '../src/discord.ts';
-import type { Extracted, StatRow } from '../src/extract.ts';
+import { gameEmbeds } from '../src/discord.ts';
+import { mvpScore, type Extracted, type StatRow } from '../src/extract.ts';
 
 // [kills, deaths, assists], then any other stats; the rest default to an even split.
 const row = (player: string, champion: string, [kills, deaths, assists]: number[], more: Partial<StatRow> = {}): StatRow => ({

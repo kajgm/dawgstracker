@@ -96,6 +96,8 @@ test('stats aggregate per team game and per player, filtered by queue', () => {
   assert.equal(pair('E#NA1', 'F#NA1'), undefined);
   assert.equal(all.recent.length, 2);
   assert.equal(all.recent[0].players.length, 5);
+  assert.equal(all.recent[0].players.filter((x) => x.mvp).length, 1); // one MVP a team
+  assert.equal(all.recent[0].players[0].damage, undefined); // MVP inputs stay on the server
   assert.deepEqual(all.queues.map((q) => q.queue).sort(), [440, 450]);
   // The icon comes from the newest game in any mode, whatever the filter.
   const newer = match([p('a', 100, { profileIcon: 30 }), p('b', 100)], 420);

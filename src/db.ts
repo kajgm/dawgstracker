@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import type { Extracted } from './extract.ts';
+import { mvpScore, type Extracted, type StatRow } from './extract.ts';
 
 const SCHEMA = `
   -- Owner settings (the player list); never dropped with the synced data.
@@ -212,11 +212,18 @@ export function stats(db: Db, queue: number | null) {
     FROM stats s JOIN matches m ON m.id = s.match_id JOIN teams t ON t.match_id = s.match_id AND t.team = s.team
     ${where} GROUP BY s.player, s.champion ORDER BY games DESC, wins DESC`).all(...q) as { player: string }[];
   for (const p of players) p.champions = champs.filter((c) => c.player === p.player).slice(0, 3);
-  const roster = db.prepare('SELECT player, champion, kills, deaths, assists FROM stats WHERE match_id = ? AND team = ? ORDER BY player');
+  // Role order on Summoner's Rift (roles are null elsewhere, so there it is by name). The MVP is flagged; its inputs stay on the server.
+  const roster = db.prepare(`SELECT player, champion, kills, deaths, assists, damage, vision, taken, obj_damage objDamage, tower_damage towerDamage, cs
+    FROM stats WHERE match_id = ? AND team = ?
+    ORDER BY CASE role WHEN 'TOP' THEN 1 WHEN 'JUNGLE' THEN 2 WHEN 'MIDDLE' THEN 3 WHEN 'BOTTOM' THEN 4 WHEN 'UTILITY' THEN 5 END, player`);
+  const withMvp = (rows: StatRow[]) => {
+    const mvp = rows.reduce((a, b) => (mvpScore(b, rows) > mvpScore(a, rows) ? b : a));
+    return rows.map((r) => ({ player: r.player, champion: r.champion, kills: r.kills, deaths: r.deaths, assists: r.assists, mvp: r === mvp }));
+  };
   const recent = (db.prepare(`
     SELECT t.match_id id, t.team, m.queue_id queue, m.start, m.duration, t.win, t.placement, t.kills, t.deaths, t.assists
     FROM teams t JOIN matches m ON m.id = t.match_id ${where} ORDER BY m.start DESC LIMIT 25`).all(...q) as { id: string; team: string }[])
-    .map((g) => ({ ...g, players: roster.all(g.id, g.team) }));
+    .map((g) => ({ ...g, players: withMvp(roster.all(g.id, g.team) as unknown as StatRow[]) }));
   // Champions on the same team, whoever played them. ORDER BY name keeps each combo counted once.
   const combo = (n: 2 | 3) => {
     const al = ['a', 'b', 'c'].slice(0, n);
