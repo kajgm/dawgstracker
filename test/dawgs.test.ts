@@ -96,6 +96,9 @@ test('stats aggregate per team game and per player, filtered by queue', () => {
   assert.equal(pair('E#NA1', 'F#NA1'), undefined);
   assert.equal(all.recent.length, 2);
   assert.equal(all.recent[0].players.length, 5);
+  // Each five-player team points at its roster, so the page can find each lineup's streaks.
+  assert.deepEqual(all.rosters, [['A#NA1', 'B#NA1', 'C#NA1', 'D#NA1', 'E#NA1'], ['A#NA1', 'B#NA1', 'C#NA1', 'D#NA1', 'F#NA1']]);
+  assert.deepEqual(all.games.map((g) => g[3]), [0, 1]);
   assert.deepEqual(all.queues.map((q) => q.queue).sort(), [440, 450]);
   // The icon comes from the newest game in any mode, whatever the filter.
   const newer = match([p('a', 100, { profileIcon: 30 }), p('b', 100)], 420);
