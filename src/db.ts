@@ -1,5 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mvpScore, type Extracted, type StatRow } from './extract.ts';
+import { mvpOf, type Extracted, type StatRow } from './extract.ts';
+import { TILTED, type Tilt } from './tilt.ts';
+import type { Jungle } from './jungle.ts';
 
 const SCHEMA = `
   -- Owner settings (the player list); never dropped with the synced data.
@@ -48,6 +50,22 @@ const SCHEMA = `
   -- LP a player gained or lost over 5-stack ranked games, credited at the sync pass that saw it.
   CREATE TABLE IF NOT EXISTS lp (player TEXT NOT NULL, queue_type TEXT NOT NULL, at INTEGER NOT NULL, gain INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS lp_at ON lp(at);
+  -- Tilt from each Summoner's Rift game's timeline (see tilt.ts): a row per player of ours once it's read.
+  -- score 0: no stretch qualified; null: Riot had no timeline. The rest describe the worst stretch.
+  CREATE TABLE IF NOT EXISTS tilt (
+    match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    player   TEXT NOT NULL,
+    score REAL, from_min INTEGER, to_min INTEGER, kills INTEGER, deaths INTEGER, assists INTEGER, gpm_before INTEGER, gpm_after INTEGER,
+    PRIMARY KEY (match_id, player)
+  );
+  -- Jungle presence in laning phase, from the same timelines (see jungle.ts). Written with the tilt rows.
+  -- Laners: minutes sampled, minutes each jungler was near, ganks. Our jungler: minutes by each lane, kills it was in on.
+  CREATE TABLE IF NOT EXISTS jungle (
+    match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    player   TEXT NOT NULL,
+    samples INTEGER, ally_near INTEGER, enemy_near INTEGER, ganked INTEGER, gank_kills INTEGER, top INTEGER, mid INTEGER, bot INTEGER,
+    PRIMARY KEY (match_id, player)
+  );
 `;
 
 // Bump when SCHEMA changes. The match data is only a copy of Riot's, so an
@@ -67,7 +85,7 @@ export function openDb(path: string): Db {
   if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
   const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
   if (user_version !== SCHEMA_VERSION) {
-    db.exec('DROP TABLE IF EXISTS foes; DROP TABLE IF EXISTS stats; DROP TABLE IF EXISTS teams; DROP TABLE IF EXISTS matches; DROP TABLE IF EXISTS seen;');
+    db.exec('DROP TABLE IF EXISTS jungle; DROP TABLE IF EXISTS tilt; DROP TABLE IF EXISTS foes; DROP TABLE IF EXISTS stats; DROP TABLE IF EXISTS teams; DROP TABLE IF EXISTS matches; DROP TABLE IF EXISTS seen;');
     // Clearing the cursor makes the next pass backfill every match again.
     if (user_version >= LP_KEPT_FROM) db.exec("DELETE FROM state WHERE key = 'cursor'");
     else db.exec('DROP TABLE IF EXISTS lp; DROP TABLE IF EXISTS state;');
@@ -150,6 +168,49 @@ export function saveMatch(db: Db, matchId: string, ex: Extracted | null) {
   }
 }
 
+/** Summoner's Rift games whose timeline hasn't been read yet, newest first. */
+export function timelineTodo(db: Db, limit: number): string[] {
+  return (db.prepare(`SELECT id FROM matches m WHERE map_id = 11 AND NOT EXISTS (SELECT 1 FROM tilt t WHERE t.match_id = m.id)
+    ORDER BY start DESC LIMIT ?`).all(limit) as { id: string }[]).map((r) => r.id);
+}
+
+/** Our players in a game and their roles. */
+export function rolesIn(db: Db, matchId: string) {
+  return db.prepare('SELECT player, role FROM stats WHERE match_id = ?').all(matchId) as { player: string; role: string | null }[];
+}
+
+/** What a timeline gave, a row for each player of ours; read is null when Riot had no timeline (tilt score left null). */
+export function saveTimeline(db: Db, matchId: string, read: ((player: string) => { tilt: Tilt | null; jungle: Jungle | null }) | null) {
+  const ins = db.prepare(`INSERT OR REPLACE INTO tilt (match_id, player, score, from_min, to_min, kills, deaths, assists, gpm_before, gpm_after)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const jg = db.prepare(`INSERT OR REPLACE INTO jungle (match_id, player, samples, ally_near, enemy_near, ganked, gank_kills, top, mid, bot)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const { player } of rolesIn(db, matchId)) {
+      const r = read?.(player);
+      const j = r?.jungle;
+      if (j) jg.run(matchId, player, j.samples, j.allyNear, j.enemyNear, j.ganked, j.gankKills, j.top, j.mid, j.bot);
+      const t = r?.tilt ?? null;
+      ins.run(matchId, player, read ? (t?.score ?? 0) : null, t?.from ?? null, t?.to ?? null, t?.kills ?? null, t?.deaths ?? null,
+        t?.assists ?? null, t?.gpmBefore ?? null, t?.gpmAfter ?? null);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+/** Who tilted in a game, worst first, for the Discord post. */
+export function tiltedIn(db: Db, matchId: string) {
+  return db.prepare(`SELECT player, from_min, to_min, kills, deaths, assists FROM tilt WHERE match_id = ? AND score >= ? ORDER BY score DESC`)
+    .all(matchId, TILTED) as { player: string; from_min: number; to_min: number; kills: number; deaths: number; assists: number }[];
+}
+
+// What mvpOf reads, from stats s.
+const MVP_COLS = 's.player, s.champion, s.kills, s.deaths, s.assists, s.damage, s.vision, s.taken, s.obj_damage objDamage, s.tower_damage towerDamage, s.cs';
+
 /** Everything the page shows, for one queue or all of them (queue = null). */
 export function stats(db: Db, queue: number | null) {
   const where = 'WHERE (? IS NULL OR m.queue_id = ?)';
@@ -169,10 +230,13 @@ export function stats(db: Db, queue: number | null) {
       SUM(s.damage) * 60.0 / SUM(m.duration) dpm, SUM(s.gold) * 60.0 / SUM(m.duration) gpm,
       SUM(s.cs) * 60.0 / SUM(m.duration) cspm, AVG(s.vision) vision,
       SUM(s.kills + s.assists) * 1.0 / NULLIF(SUM(t.kills), 0) kp,
+      -- Games tilted, out of the games with a timeline read.
+      COALESCE(SUM(tl.score >= ${TILTED}), 0) tilts, COUNT(tl.score) tilt_games,
       -- The icon from their newest game in any mode.
       (SELECT i.icon FROM stats i JOIN matches im ON im.id = i.match_id WHERE i.player = s.player ORDER BY im.start DESC LIMIT 1) icon,
       ${SHARES.map((c) => `SUM(s.${c}) * 1.0 / NULLIF(SUM(tt.${c}), 0) ${c}_share, AVG(s.${c}) ${c}_avg`).join(', ')}
     FROM stats s JOIN matches m ON m.id = s.match_id JOIN teams t ON t.match_id = s.match_id AND t.team = s.team
+    LEFT JOIN tilt tl ON tl.match_id = s.match_id AND tl.player = s.player
     -- Every teammate is listed, so the team's totals are the sum of its stats rows.
     JOIN (SELECT match_id, team, ${SHARES.map((c) => `SUM(${c}) ${c}`).join(', ')} FROM stats GROUP BY match_id, team) tt
       ON tt.match_id = s.match_id AND tt.team = s.team
@@ -221,23 +285,47 @@ export function stats(db: Db, queue: number | null) {
       if (key != null && !rosterIdx.has(key)) rosterIdx.set(key, rosters.push(key.split('\n')) - 1);
       return [g.start, g.duration, g.win, key == null ? null : rosterIdx.get(key)];
     });
+  // Laning-phase jungle presence per player and role; the page sums it by lane, jungler and laner.
+  const jungleRows = db.prepare(`
+    SELECT s.player, s.role, COUNT(*) games, SUM(t.win) wins, SUM(j.samples) samples, SUM(j.ally_near) ally_near, SUM(j.enemy_near) enemy_near,
+      SUM(j.ganked) ganked, SUM(j.gank_kills) gank_kills, SUM(j.top) top, SUM(j.mid) mid, SUM(j.bot) bot,
+      -- Games where their jungler was around more than ours, and the wins among them.
+      SUM(j.enemy_near > j.ally_near) pressed, SUM(CASE WHEN j.enemy_near > j.ally_near THEN t.win ELSE 0 END) pressed_wins
+    FROM jungle j JOIN stats s ON s.match_id = j.match_id AND s.player = j.player
+    JOIN teams t ON t.match_id = s.match_id AND t.team = s.team JOIN matches m ON m.id = s.match_id
+    ${where} AND s.role IS NOT NULL GROUP BY s.player, s.role`).all(...q);
   const champs = db.prepare(`
     SELECT s.player, s.champion, COUNT(*) games, SUM(t.win) wins
     FROM stats s JOIN matches m ON m.id = s.match_id JOIN teams t ON t.match_id = s.match_id AND t.team = s.team
     ${where} GROUP BY s.player, s.champion ORDER BY games DESC, wins DESC`).all(...q) as { player: string }[];
   for (const p of players) p.champions = champs.filter((c) => c.player === p.player).slice(0, 3);
-  // Role order on Summoner's Rift (roles are null elsewhere, so there it is by name). The MVP is flagged; its inputs stay on the server.
-  const roster = db.prepare(`SELECT player, champion, kills, deaths, assists, damage, vision, taken, obj_damage objDamage, tower_damage towerDamage, cs
-    FROM stats WHERE match_id = ? AND team = ?
-    ORDER BY CASE role WHEN 'TOP' THEN 1 WHEN 'JUNGLE' THEN 2 WHEN 'MIDDLE' THEN 3 WHEN 'BOTTOM' THEN 4 WHEN 'UTILITY' THEN 5 END, player`);
-  const withMvp = (rows: StatRow[]) => {
-    const mvp = rows.reduce((a, b) => (mvpScore(b, rows) > mvpScore(a, rows) ? b : a));
-    return rows.map((r) => ({ player: r.player, champion: r.champion, kills: r.kills, deaths: r.deaths, assists: r.assists, mvp: r === mvp }));
+  // MVPs over every game here, picked the same way as on Recent games and in Discord.
+  const teamRows = db.prepare(`SELECT s.match_id || '|' || s.team k, ${MVP_COLS} FROM stats s JOIN matches m ON m.id = s.match_id ${where}`)
+    .all(...q) as unknown as (StatRow & { k: string })[];
+  const mvps = new Map<string, number>();
+  for (const team of Map.groupBy(teamRows, (r) => r.k).values()) {
+    const { player } = mvpOf(team);
+    mvps.set(player, (mvps.get(player) ?? 0) + 1);
+  }
+  for (const p of players) p.mvps = mvps.get(p.player as string) ?? 0;
+  // Role order on Summoner's Rift (roles are null elsewhere, so there it is by name). The MVP and tilt are flagged; their inputs stay on the server.
+  const roster = db.prepare(`SELECT ${MVP_COLS}, tl.score, tl.from_min, tl.to_min, tl.kills tk, tl.deaths td, tl.assists ta, tl.gpm_before, tl.gpm_after
+    FROM stats s LEFT JOIN tilt tl ON tl.match_id = s.match_id AND tl.player = s.player WHERE s.match_id = ? AND s.team = ?
+    ORDER BY CASE s.role WHEN 'TOP' THEN 1 WHEN 'JUNGLE' THEN 2 WHEN 'MIDDLE' THEN 3 WHEN 'BOTTOM' THEN 4 WHEN 'UTILITY' THEN 5 END, s.player`);
+  type RosterRow = StatRow & Record<'score' | 'from_min' | 'to_min' | 'tk' | 'td' | 'ta' | 'gpm_before' | 'gpm_after', number | null>;
+  const withMvp = (rows: RosterRow[]) => {
+    const mvp = mvpOf(rows);
+    return rows.map((r) => ({
+      player: r.player, champion: r.champion, kills: r.kills, deaths: r.deaths, assists: r.assists, mvp: r === mvp,
+      tilt: r.score != null && r.score >= TILTED
+        ? { from: r.from_min, to: r.to_min, kills: r.tk, deaths: r.td, assists: r.ta, gpmBefore: r.gpm_before, gpmAfter: r.gpm_after }
+        : null,
+    }));
   };
   const recent = (db.prepare(`
     SELECT t.match_id id, t.team, m.queue_id queue, m.start, m.duration, t.win, t.placement, t.kills, t.deaths, t.assists
     FROM teams t JOIN matches m ON m.id = t.match_id ${where} ORDER BY m.start DESC LIMIT 25`).all(...q) as { id: string; team: string }[])
-    .map((g) => ({ ...g, players: withMvp(roster.all(g.id, g.team) as unknown as StatRow[]) }));
+    .map((g) => ({ ...g, players: withMvp(roster.all(g.id, g.team) as unknown as RosterRow[]) }));
   // Champions on the same team, whoever played them. ORDER BY name keeps each combo counted once.
   const combo = (n: 2 | 3) => {
     const al = ['a', 'b', 'c'].slice(0, n);
@@ -272,5 +360,5 @@ export function stats(db: Db, queue: number | null) {
   const queues = db.prepare(`
     SELECT m.queue_id queue, COUNT(*) games FROM teams t JOIN matches m ON m.id = t.match_id
     GROUP BY m.queue_id ORDER BY games DESC`).all();
-  return { team, players, pairs, trios, lineups, records, games, rosters, recent, queues, champions, lp, roles, counters: counter };
+  return { jungle: jungleRows, team, players, pairs, trios, lineups, records, games, rosters, recent, queues, champions, lp, roles, counters: counter };
 }

@@ -17,6 +17,7 @@ const big = (n) => (n == null ? '–' : compact.format(n));
 const small = (n) => (n == null ? '–' : Number(n).toFixed(1));
 const day = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const weekday = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const tiltLine = (t) => `tilted from ${t.from}:00: ${t.kills}/${t.deaths}/${t.assists} for ${t.to - t.from} min, gold a minute ${t.gpmBefore} to ${t.gpmAfter}`;
 const clock = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const ago = (iso) => {
   const m = Math.round((Date.now() - new Date(iso)) / 60000);
@@ -55,7 +56,8 @@ const who = (p) =>
 const PLAYER_COLS = [
   ['Player', (p) => name(p.player).toLowerCase()], ['Games', (p) => p.games], ['Win', (p) => p.wins / p.games],
   ['KDA', (p) => (p.kills + p.assists) / Math.max(p.deaths, 1)], ['K / D / A', (p) => p.kills], ['KP', (p) => p.kp],
-  ['Dmg/min', (p) => p.dpm], ['Gold/min', (p) => p.gpm], ['CS/min', (p) => p.cspm], ['Vision', (p) => p.vision], ['Top champs', null],
+  ['Dmg/min', (p) => p.dpm], ['Gold/min', (p) => p.gpm], ['CS/min', (p) => p.cspm], ['Vision', (p) => p.vision],
+  ['MVPs', (p) => p.mvps], ['Tilted', (p) => (p.tilt_games ? p.tilts : null)], ['Top champs', null],
 ];
 const sorts = { players: null, shares: null }; // { col: header, dir: 1 up | -1 down }
 const head = (table, cols) => `<thead><tr>${cols.map(([label, v]) => {
@@ -75,7 +77,7 @@ function sortRows(table, cols, rows) {
   });
 }
 
-const TABS = ['players', 'shares', 'pairs', 'champs', 'roles', 'counters', 'records', 'timing', 'recent'];
+const TABS = ['players', 'shares', 'pairs', 'champs', 'roles', 'counters', 'records', 'timing', 'jungle', 'recent'];
 const ROLES = [['TOP', 'Top'], ['JUNGLE', 'Jungle'], ['MIDDLE', 'Mid'], ['BOTTOM', 'Bot'], ['UTILITY', 'Support']];
 const roleName = (r) => ROLES.find(([k]) => k === r)?.[1] ?? r;
 
@@ -254,6 +256,7 @@ function renderStats() {
   renderCounters();
   renderRecords();
   renderTiming();
+  renderJungle();
 
   // Champion synergies
   for (const [id, rows] of [['duos', data.champions.duos], ['trios', data.champions.trios]]) {
@@ -277,8 +280,8 @@ function renderStats() {
         return `${head}<li class="game ${rise()} ${g.win ? 'win' : ''}" style="--i:${i}">
         <div class="meta"><b>${g.placement != null ? `#${g.placement} place` : g.win ? 'Victory' : 'Defeat'}</b>
           <span>${esc(queueName(g.queue))} · ${mins(g.duration)}</span><span class="at">${clock(g.start)}</span></div>
-        <ol class="roster">${g.players.map((p) => `<li class="${p.mvp ? 'mvp' : ''}" title="${esc(name(p.player))}, ${esc(p.champion)}${p.mvp ? ', MVP' : ''}">
-          ${p.mvp ? '<span class="tag">MVP</span>' : ''}${icon(p.champion)}<b>${esc(name(p.player))}</b><em>${p.kills}/${p.deaths}/${p.assists}</em></li>`).join('')}</ol>
+        <ol class="roster">${g.players.map((p) => `<li class="${p.mvp ? 'mvp' : ''} ${p.tilt ? 'tilt' : ''}" title="${esc(name(p.player))}, ${esc(p.champion)}${p.mvp ? ', MVP' : ''}${p.tilt ? `, ${tiltLine(p.tilt)}` : ''}">
+          ${p.mvp ? '<span class="tag">MVP</span>' : ''}${p.tilt ? '<span class="tag tag--tilt">TILT</span>' : ''}${icon(p.champion)}<b>${esc(name(p.player))}</b><em>${p.kills}/${p.deaths}/${p.assists}</em></li>`).join('')}</ol>
         <div class="tot"><span>Team</span><b>${g.kills}/${g.deaths}/${g.assists}</b></div>
       </li>`;
       }).join('')
@@ -298,6 +301,8 @@ function renderTables() {
         <td>${kda(p.kills, p.deaths, p.assists)}</td><td>${fix(p.kills)} / ${fix(p.deaths)} / ${fix(p.assists)}</td>
         <td>${p.kp == null ? '–' : `${Math.round(p.kp * 100)}%`}</td><td>${int(p.dpm)}</td><td>${int(p.gpm)}</td>
         <td>${fix(p.cspm)}</td><td>${fix(p.vision)}</td>
+        <td title="MVP in ${pct(p.mvps, p.games)} of games">${p.mvps}</td>
+        <td${p.tilt_games ? ` title="Tilted in ${pct(p.tilts, p.tilt_games)} of ${p.tilt_games} Summoner’s Rift games"` : ''}>${p.tilt_games ? p.tilts : '–'}</td>
         <td class="champs">${p.champions.map((c) => `<span title="${esc(c.champion)}: ${c.games} games, ${pct(c.wins, c.games)} won">${icon(c.champion)}</span>`).join('')}</td>
       </tr>`).join('')}</tbody>`
     : `<tbody><tr><td class="empty">No team games here yet. ${data.sync.running ? 'The first sync is still running.' : 'They show up after the next sync.'}</td></tr></tbody>`;
@@ -393,6 +398,56 @@ const LENGTHS = [[0, 'Under 20 min'], [20, '20–25 min'], [25, '25–30 min'], 
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0]; // Monday first
 const HOURS = [6, 9, 12, 15, 18, 21, 0, 3]; // three-hour blocks from the morning, so a late night stays together
 const hour = (h) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric' });
+/** Jungle presence from the per-player, per-role rows: by lane, by jungler of ours, and by laner. */
+function renderJungle() {
+  const rows = data.jungle;
+  const sum = (rs, k) => rs.reduce((n, r) => n + (r[k] ?? 0), 0);
+  const per = (n, d) => (d ? n / d : null);
+  const share = (n, d) => (d ? `${Math.round((100 * n) / d)}%` : '–');
+  const small = (v, unit) => `${v == null ? '–' : v.toFixed(2)}<small>${unit}</small>`;
+  const none = '<tbody><tr><td class="empty">No Summoner’s Rift games with a timeline read here yet.</td></tr></tbody>';
+
+  // By lane: the lane's own player (supports get their row below), so a bot-lane gank counts once.
+  const lanes = ROLES.filter(([r]) => ['TOP', 'MIDDLE', 'BOTTOM'].includes(r)).map(([role, label]) => {
+    const rs = rows.filter((r) => r.role === role);
+    const s = sum(rs, 'samples'), g = sum(rs, 'games');
+    return { label, s, g, a: per(sum(rs, 'ally_near'), s), b: per(sum(rs, 'enemy_near'), s), gf: per(sum(rs, 'gank_kills'), g), ga: per(sum(rs, 'ganked'), g) };
+  }).filter((l) => l.s);
+  $('jg-lanes').innerHTML = lanes.length
+    ? `<thead><tr><th>Lane</th><th>Our jungler near</th><th>Their jungler near</th><th>Ours vs theirs</th><th>Net</th><th>Ganks for</th><th>Ganks against</th></tr></thead>
+      <tbody>${lanes.map((l, i) => `<tr class="${rise()}" style="--i:${i}"><td><b>${l.label}</b></td>
+        <td>${share(l.a * l.s, l.s)}<small>of laning minutes</small></td><td>${share(l.b * l.s, l.s)}<small>of laning minutes</small></td>
+        <td><div class="vs"><span class="us" style="width:${l.a * 200}%"></span><span class="them" style="width:${l.b * 200}%"></span></div></td>
+        <td class="net ${l.a >= l.b ? 'up' : 'down'}"><b>${l.a >= l.b ? '+' : '−'}${Math.round(Math.abs(l.a - l.b) * 100)} pts</b></td>
+        <td>${small(l.gf, 'a game')}</td><td>${small(l.ga, 'a game')}</td></tr>`).join('')}</tbody>`
+    : none;
+
+  const jgs = rows.filter((r) => r.role === 'JUNGLE').sort((x, y) => y.games - x.games);
+  $('jg-junglers').innerHTML = jgs.length
+    ? `<thead><tr><th>Jungler</th><th>Games</th><th>Top · Mid · Bot</th><th>Ganks a game</th><th>Win</th></tr></thead>
+      <tbody>${jgs.map((r, i) => {
+        const split = ['top', 'mid', 'bot'].map((k) => per(r[k], r.top + r.mid + r.bot) ?? 0);
+        return `<tr class="${rise()}" style="--i:${i}"><td class="player">${who(byId(r.player))}</td><td>${r.games}</td>
+          <td><div class="split">${split.map((x) => `<span style="width:${x * 100}%"></span>`).join('')}</div><small>${split.map((x) => `${Math.round(x * 100)}%`).join(' · ')}</small></td>
+          <td>${fix(r.gank_kills / r.games)}</td><td>${pct(r.wins, r.games)}</td></tr>`;
+      }).join('')}</tbody>`
+    : none;
+
+  // Each player over every lane they played; "lane" is the one they played most.
+  const laners = [...Map.groupBy(rows.filter((r) => r.role !== 'JUNGLE'), (r) => r.player)].map(([player, rs]) => {
+    const t = Object.fromEntries(['games', 'wins', 'samples', 'ally_near', 'enemy_near', 'ganked', 'gank_kills', 'pressed', 'pressed_wins'].map((k) => [k, sum(rs, k)]));
+    return { player, lane: rs.reduce((x, y) => (y.games > x.games ? y : x)).role, ...t };
+  }).sort((x, y) => y.games - x.games);
+  $('jg-laners').innerHTML = laners.length
+    ? `<thead><tr><th>Player</th><th>Lane</th><th>Our jungler near</th><th>Their jungler near</th><th>Ganked</th><th>Gank kills</th><th>Win when out-pressured</th><th>Win otherwise</th></tr></thead>
+      <tbody>${laners.map((r, i) => `<tr class="${rise()}" style="--i:${i}"><td class="player">${who(byId(r.player))}</td><td>${roleName(r.lane)}</td>
+        <td>${share(r.ally_near, r.samples)}</td><td>${share(r.enemy_near, r.samples)}</td>
+        <td>${small(per(r.ganked, r.games), 'a game')}</td><td>${small(per(r.gank_kills, r.games), 'a game')}</td>
+        <td>${pct(r.pressed_wins, r.pressed)}<small>${r.pressed} games</small></td>
+        <td>${pct(r.wins - r.pressed_wins, r.games - r.pressed)}<small>${r.games - r.pressed} games</small></td></tr>`).join('')}</tbody>`
+    : none;
+}
+
 function renderTiming() {
   const tally = (keys, keyOf) => {
     const m = new Map(keys.map(([k, label]) => [k, { label, games: 0, wins: 0 }]));
