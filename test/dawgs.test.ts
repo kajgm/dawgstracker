@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extract, type Match, type Participant } from '../src/extract.ts';
-import { isSeen, openDb, resetIfPlayersChanged, saveGain, saveMatch, stackedRanked, stats } from '../src/db.ts';
+import { isSeen, openDb, resetIfPlayersChanged, saveGain, saveMatch, saveTilts, stackedRanked, stats, tiltedIn, timelineTodo } from '../src/db.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -99,6 +99,20 @@ test('stats aggregate per team game and per player, filtered by queue', () => {
   assert.equal(all.recent[0].players.filter((x) => x.mvp).length, 1); // one MVP a team
   assert.equal(all.recent[0].players[0].damage, undefined); // MVP inputs stay on the server
   assert.deepEqual(all.queues.map((q) => q.queue).sort(), [440, 450]);
+  assert.equal(all.players.reduce((n, x) => n + (x.mvps as number), 0), 2); // one MVP a team game
+
+  // Tilt: only Summoner's Rift games wait for a timeline; once read, every player of ours has a row.
+  assert.deepEqual(timelineTodo(db, 10), ['NA1_1']);
+  saveTilts(db, 'NA1_1', (pl) => (pl === 'B#NA1' ? { score: 0.8, from: 12, to: 20, kills: 0, deaths: 5, assists: 1, gpmBefore: 400, gpmAfter: 150 } : null));
+  assert.deepEqual(timelineTodo(db, 10), []);
+  assert.deepEqual(tiltedIn(db, 'NA1_1').map((x) => [x.player, x.from_min, x.to_min]), [['B#NA1', 12, 20]]);
+  const after = stats(db, null);
+  const row = (id: string) => after.players.find((x) => x.player === id)!;
+  assert.deepEqual([row('B#NA1').tilts, row('B#NA1').tilt_games, row('A#NA1').tilts, row('F#NA1').tilt_games], [1, 1, 0, 0]);
+  const sr1 = after.recent.find((g) => g.id === 'NA1_1')!;
+  assert.deepEqual(sr1.players.find((x) => x.player === 'B#NA1')!.tilt, { from: 12, to: 20, kills: 0, deaths: 5, assists: 1, gpmBefore: 400, gpmAfter: 150 });
+  assert.equal(sr1.players.find((x) => x.player === 'A#NA1')!.tilt, null);
+
   // The icon comes from the newest game in any mode, whatever the filter.
   const newer = match([p('a', 100, { profileIcon: 30 }), p('b', 100)], 420);
   newer.info.gameStartTimestamp += 1;

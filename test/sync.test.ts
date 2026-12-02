@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getState, isSeen, openDb, stats } from '../src/db.ts';
+import { getState, isSeen, openDb, stats, timelineTodo } from '../src/db.ts';
 import { syncOnce, status } from '../src/sync.ts';
 import type { Participant } from '../src/extract.ts';
 
@@ -33,7 +33,9 @@ test('a pass fetches only shared matches once, records 404s, and moves the curso
     const more = second ? ['NA1_4'] : [];
     if (url.includes('/by-puuid/a/ids')) return json(['NA1_1', 'NA1_2', 'NA1_3', ...more]);
     if (url.includes('/by-puuid/b/ids')) return json(['NA1_1', 'NA1_3', ...more]);
-    if (url.endsWith('/matches/NA1_4')) return json({ ...duo, info: { ...duo.info, queueId: 440 } });
+    // NA1_4 is on Summoner's Rift, so its timeline is read too; Riot has none here.
+    if (url.endsWith('/matches/NA1_4')) return json({ ...duo, info: { ...duo.info, queueId: 440, mapId: 11 } });
+    if (url.endsWith('/matches/NA1_4/timeline')) return json({}, 404);
     if (url.endsWith('/matches/NA1_1')) return json(duo);
     if (url.endsWith('/matches/NA1_3')) return json({}, 404);
     if (url.includes('/league/v4/')) return json([]);
@@ -67,4 +69,6 @@ test('a pass fetches only shared matches once, records 404s, and moves the curso
   assert.ok(urls.filter((u) => u.includes('/ids?')).every((u) => u.includes(`startTime=${1_800_000_000 - 86_400}`)));
   assert.equal(stats(db, null).team.games, 2);
   assert.deepEqual(posts.map((p) => p.embeds[0].title), ['Victory · Ranked Flex']);
+  assert.ok(urls.some((u) => u.endsWith('/matches/NA1_4/timeline')));
+  assert.deepEqual(timelineTodo(db, 10), []); // no timeline is recorded, so it isn't asked for again
 });

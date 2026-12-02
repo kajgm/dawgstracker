@@ -15,6 +15,7 @@ const big = (n) => (n == null ? '–' : compact.format(n));
 const small = (n) => (n == null ? '–' : Number(n).toFixed(1));
 const day = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const weekday = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const tiltLine = (t) => `tilted from ${t.from}:00: ${t.kills}/${t.deaths}/${t.assists} for ${t.to - t.from} min, gold a minute ${t.gpmBefore} to ${t.gpmAfter}`;
 const clock = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const ago = (iso) => {
   const m = Math.round((Date.now() - new Date(iso)) / 60000);
@@ -53,7 +54,8 @@ const who = (p) =>
 const PLAYER_COLS = [
   ['Player', (p) => name(p.player).toLowerCase()], ['Games', (p) => p.games], ['Win', (p) => p.wins / p.games],
   ['KDA', (p) => (p.kills + p.assists) / Math.max(p.deaths, 1)], ['K / D / A', (p) => p.kills], ['KP', (p) => p.kp],
-  ['Dmg/min', (p) => p.dpm], ['Gold/min', (p) => p.gpm], ['CS/min', (p) => p.cspm], ['Vision', (p) => p.vision], ['Top champs', null],
+  ['Dmg/min', (p) => p.dpm], ['Gold/min', (p) => p.gpm], ['CS/min', (p) => p.cspm], ['Vision', (p) => p.vision],
+  ['MVPs', (p) => p.mvps], ['Tilted', (p) => (p.tilt_games ? p.tilts : null)], ['Top champs', null],
 ];
 const sorts = { players: null, shares: null }; // { col: header, dir: 1 up | -1 down }
 const head = (table, cols) => `<thead><tr>${cols.map(([label, v]) => {
@@ -269,8 +271,8 @@ function renderStats() {
         return `${head}<li class="game ${rise()} ${g.win ? 'win' : ''}" style="--i:${i}">
         <div class="meta"><b>${g.placement != null ? `#${g.placement} place` : g.win ? 'Victory' : 'Defeat'}</b>
           <span>${esc(queueName(g.queue))} · ${mins(g.duration)}</span><span class="at">${clock(g.start)}</span></div>
-        <ol class="roster">${g.players.map((p) => `<li class="${p.mvp ? 'mvp' : ''}" title="${esc(name(p.player))}, ${esc(p.champion)}${p.mvp ? ', MVP' : ''}">
-          ${p.mvp ? '<span class="tag">MVP</span>' : ''}${icon(p.champion)}<b>${esc(name(p.player))}</b><em>${p.kills}/${p.deaths}/${p.assists}</em></li>`).join('')}</ol>
+        <ol class="roster">${g.players.map((p) => `<li class="${p.mvp ? 'mvp' : ''} ${p.tilt ? 'tilt' : ''}" title="${esc(name(p.player))}, ${esc(p.champion)}${p.mvp ? ', MVP' : ''}${p.tilt ? `, ${tiltLine(p.tilt)}` : ''}">
+          ${p.mvp ? '<span class="tag">MVP</span>' : ''}${p.tilt ? '<span class="tag tag--tilt">TILT</span>' : ''}${icon(p.champion)}<b>${esc(name(p.player))}</b><em>${p.kills}/${p.deaths}/${p.assists}</em></li>`).join('')}</ol>
         <div class="tot"><span>Team</span><b>${g.kills}/${g.deaths}/${g.assists}</b></div>
       </li>`;
       }).join('')
@@ -290,6 +292,8 @@ function renderTables() {
         <td>${kda(p.kills, p.deaths, p.assists)}</td><td>${fix(p.kills)} / ${fix(p.deaths)} / ${fix(p.assists)}</td>
         <td>${p.kp == null ? '–' : `${Math.round(p.kp * 100)}%`}</td><td>${int(p.dpm)}</td><td>${int(p.gpm)}</td>
         <td>${fix(p.cspm)}</td><td>${fix(p.vision)}</td>
+        <td title="MVP in ${pct(p.mvps, p.games)} of games">${p.mvps}</td>
+        <td${p.tilt_games ? ` title="Tilted in ${pct(p.tilts, p.tilt_games)} of ${p.tilt_games} Summoner’s Rift games"` : ''}>${p.tilt_games ? p.tilts : '–'}</td>
         <td class="champs">${p.champions.map((c) => `<span title="${esc(c.champion)}: ${c.games} games, ${pct(c.wins, c.games)} won">${icon(c.champion)}</span>`).join('')}</td>
       </tr>`).join('')}</tbody>`
     : `<tbody><tr><td class="empty">No team games here yet. ${data.sync.running ? 'The first sync is still running.' : 'They show up after the next sync.'}</td></tr></tbody>`;
