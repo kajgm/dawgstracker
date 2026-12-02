@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { extname, resolve, sep } from 'node:path';
-import { getPlayers, setPlayers, stats, type Db } from './db.ts';
+import { deathMap, getPlayers, setPlayers, stats, type Db } from './db.ts';
 import { status } from './sync.ts';
 
 export interface AppOptions {
@@ -107,6 +107,12 @@ export function createApp(opts: AppOptions): Server {
         const q = url.searchParams.get('queue');
         if (q && !/^\d+$/.test(q)) return send(400, 'text/plain', 'queue must be a number');
         return json({ ...stats(db, q ? Number(q) : null), sync: status });
+      }
+      // The death map is only fetched when its tab opens, so the minute refresh doesn't carry it.
+      if (url.pathname === '/api/deaths') {
+        const q = url.searchParams.get('queue');
+        if (q && !/^\d+$/.test(q)) return send(400, 'text/plain', 'queue must be a number');
+        return json(deathMap(db, q ? Number(q) : null));
       }
       const page = url.pathname === '/' ? '/index.html' : url.pathname === '/admin' ? '/admin.html' : url.pathname;
       const file = resolve(publicDir, '.' + page);

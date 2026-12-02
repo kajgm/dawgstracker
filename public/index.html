@@ -68,6 +68,8 @@
           <button role="tab" id="tab-records" aria-controls="panel-records" data-tab="records">Records</button>
           <button role="tab" id="tab-timing" aria-controls="panel-timing" data-tab="timing">Timing</button>
           <button role="tab" id="tab-jungle" aria-controls="panel-jungle" data-tab="jungle">Jungle</button>
+          <button role="tab" id="tab-flow" aria-controls="panel-flow" data-tab="flow">Gold &amp; objectives</button>
+          <button role="tab" id="tab-deaths" aria-controls="panel-deaths" data-tab="deaths">Deaths</button>
           <button role="tab" id="tab-recent" aria-controls="panel-recent" data-tab="recent">Recent games</button>
           <span class="tabs__ink" id="ink" aria-hidden="true"></span>
         </div>
@@ -79,6 +81,9 @@
               <tr><td><span></span></td></tr><tr><td><span></span></td></tr>
             </tbody>
           </table></div>
+          <div class="trends__head"><h3 class="label">Form: rolling 20 games, last 100</h3>
+            <nav id="trend-views" class="seg seg--sub" aria-label="Form shows"><button type="button" data-view="wr" aria-pressed="true">Win rate</button><button type="button" data-view="kda" aria-pressed="false">KDA</button></nav></div>
+          <div id="trends" class="multiples"></div>
         </div>
         <div role="tabpanel" id="panel-shares" aria-labelledby="tab-shares" class="pane" hidden>
           <p class="note">Each player’s share of the team’s total, with their average per game below it.</p>
@@ -132,6 +137,10 @@
         <div role="tabpanel" id="panel-timing" aria-labelledby="tab-timing" class="pane" hidden>
           <p class="note">Win rate by game length and by when the game started, in your time zone.</p>
           <div id="timing" class="cards cards--3"></div>
+          <h3 class="label sub">Sessions</h3>
+          <p class="note">A session: games less than an hour apart.</p>
+          <div id="sess-tiles" class="tiles"></div>
+          <div id="sessions" class="cards cards--3"></div>
         </div>
         <div role="tabpanel" id="panel-jungle" aria-labelledby="tab-jungle" class="pane" hidden>
           <p class="note">Summoner’s Rift, laning phase (2:00 to 14:00). <b>Near</b>: the jungler within about a screen of the laner, checked once a minute. <b>Ganks</b>: laning-phase kills the jungler was in on, exact from the kill events.</p>
@@ -142,6 +151,34 @@
           <p class="note legend"><span class="sw sw--top"></span>Top <span class="sw sw--mid"></span>Mid <span class="sw sw--bot"></span>Bot</p>
           <h3 class="label sub">By player, in their lane</h3>
           <div class="scroll"><table id="jg-laners"></table></div>
+        </div>
+        <div role="tabpanel" id="panel-flow" aria-labelledby="tab-flow" class="pane" hidden>
+          <p class="note">Summoner’s Rift. Gold difference is our team’s total gold minus theirs, from the match timeline.</p>
+          <div id="flow-tiles" class="tiles"></div>
+          <div class="flow">
+            <div class="chart"><h3 class="label">Gold difference by minute, average</h3><svg id="gold-line" role="img"></svg>
+              <p id="gold-read" class="chart__read"></p>
+              <p class="key"><span><i class="key--win"></i>Games we won</span><span><i class="key--loss"></i>Games we lost</span></p></div>
+            <div class="card"><h3>Win rate by gold difference at 15:00</h3><ol id="gold-bars" class="bars"></ol></div>
+          </div>
+          <h3 class="label sub">First objectives</h3>
+          <div class="scroll"><table id="firsts" class="pairs"></table></div>
+          <p class="note legend"><span class="sw sw--up"></span>Won more than half <span class="sw sw--down"></span>Lost more than half. Paler means fewer games.</p>
+        </div>
+        <div role="tabpanel" id="panel-deaths" aria-labelledby="tab-deaths" class="pane" hidden>
+          <p class="note">Where we die on Summoner’s Rift. Red-side games are flipped, so our base is always bottom left.</p>
+          <nav id="death-who" class="seg seg--sub" aria-label="Whose deaths"></nav>
+          <nav id="death-phase" class="seg seg--sub" aria-label="When">
+            <button type="button" data-phase="all" aria-pressed="true">Whole game</button>
+            <button type="button" data-phase="0" aria-pressed="false">Laning (to 14:00)</button>
+            <button type="button" data-phase="1" aria-pressed="false">Mid game (14–25)</button>
+            <button type="button" data-phase="2" aria-pressed="false">Late game (25+)</button>
+          </nav>
+          <div class="deaths">
+            <div><div class="map"><img id="map-img" alt=""><canvas id="death-heat" width="1024" height="1024" role="img"></canvas></div>
+              <p class="scale">Fewer <span></span> More deaths</p></div>
+            <div><h3 id="zones-title" class="label"></h3><div class="scroll"><table id="zones"></table></div></div>
+          </div>
         </div>
         <div role="tabpanel" id="panel-recent" aria-labelledby="tab-recent" class="pane" hidden>
           <ol id="recent" class="recent"></ol>

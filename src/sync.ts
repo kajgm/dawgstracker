@@ -5,6 +5,7 @@ import { riot, RiotError } from './riot.ts';
 import { postGames } from './discord.ts';
 import { tilt, type Timeline } from './tilt.ts';
 import { jungle } from './jungle.ts';
+import { flowOf } from './flow.ts';
 
 export interface SyncConfig {
   key: string;
@@ -114,7 +115,7 @@ export async function syncOnce(db: Db, cfg: SyncConfig) {
   }
 }
 
-/** Scores tilt and jungle presence for Summoner's Rift games without them yet, from their timelines. */
+/** Scores tilt, jungle presence and the game's flow for Summoner's Rift games not read yet, from their timelines. */
 async function readTimelines(db: Db, cfg: SyncConfig, names: Map<string, string>) {
   const puuidOf = new Map([...names].map(([puuid, player]) => [player, puuid]));
   const ids = timelineTodo(db, TIMELINES_PER_PASS);
@@ -134,7 +135,7 @@ async function readTimelines(db: Db, cfg: SyncConfig, names: Map<string, string>
       saveTimeline(db, id, (player) => ({
         tilt: puuidOf.has(player) ? tilt(tl!, puuidOf.get(player)!) : null,
         jungle: jg.get(player) ?? null,
-      }));
+      }), flowOf(tl, new Map(ours.map((o) => [o.puuid, o.player]))));
     }
     status.done++;
   }
