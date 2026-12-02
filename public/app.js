@@ -59,7 +59,17 @@ const PLAYER_COLS = [
   ['Dmg/min', (p) => p.dpm], ['Gold/min', (p) => p.gpm], ['CS/min', (p) => p.cspm], ['Vision', (p) => p.vision],
   ['MVPs', (p) => p.mvps], ['Tilted', (p) => (p.tilt_games ? p.tilts : null)], ['Top champs', null],
 ];
-const sorts = { players: null, shares: null }; // { col: header, dir: 1 up | -1 down }
+// The Jungle tab's laners table, sortable like the Players table.
+const LANER_COLS = [
+  ['Player', (r) => name(r.player).toLowerCase()], ['Lane', (r) => roleOrder(r.lane)],
+  ['Ally jungler near', (r) => r.ally_near / r.samples], ['Enemy jungler near', (r) => r.enemy_near / r.samples],
+  ['Ganked', (r) => r.ganked / r.games], ['Gank kills', (r) => r.gank_kills / r.games],
+  ['Win when out-pressured', (r) => (r.pressed ? r.pressed_wins / r.pressed : null)],
+  ['Win otherwise', (r) => (r.games > r.pressed ? (r.wins - r.pressed_wins) / (r.games - r.pressed) : null)],
+];
+// A player needs this many games in a role to get a row on the Jungle tab.
+const MIN_JUNGLE_GAMES = 3;
+const sorts = { players: null, shares: null, 'jg-laners': null }; // { col: header, dir: 1 up | -1 down }
 const head = (table, cols) => `<thead><tr>${cols.map(([label, v]) => {
   if (!v) return `<th>${label}</th>`;
   const s = sorts[table];
@@ -414,15 +424,15 @@ function renderJungle() {
     return { label, s, g, a: per(sum(rs, 'ally_near'), s), b: per(sum(rs, 'enemy_near'), s), gf: per(sum(rs, 'gank_kills'), g), ga: per(sum(rs, 'ganked'), g) };
   }).filter((l) => l.s);
   $('jg-lanes').innerHTML = lanes.length
-    ? `<thead><tr><th>Lane</th><th>Our jungler near</th><th>Their jungler near</th><th>Ours vs theirs</th><th>Net</th><th>Ganks for</th><th>Ganks against</th></tr></thead>
+    ? `<thead><tr><th>Lane</th><th>Ally jungler near</th><th>Enemy jungler near</th><th class="mid">Ally vs enemy</th><th>Net</th><th>Ganks for</th><th>Ganks against</th></tr></thead>
       <tbody>${lanes.map((l, i) => `<tr class="${rise()}" style="--i:${i}"><td><b>${l.label}</b></td>
         <td>${share(l.a * l.s, l.s)}<small>of laning minutes</small></td><td>${share(l.b * l.s, l.s)}<small>of laning minutes</small></td>
-        <td><div class="vs"><span class="us" style="width:${l.a * 200}%"></span><span class="them" style="width:${l.b * 200}%"></span></div></td>
+        <td class="mid"><div class="vs"><span class="us" style="width:${l.a * 200}%"></span><span class="them" style="width:${l.b * 200}%"></span></div></td>
         <td class="net ${l.a >= l.b ? 'up' : 'down'}"><b>${l.a >= l.b ? '+' : '−'}${Math.round(Math.abs(l.a - l.b) * 100)} pts</b></td>
         <td>${small(l.gf, 'a game')}</td><td>${small(l.ga, 'a game')}</td></tr>`).join('')}</tbody>`
     : none;
 
-  const jgs = rows.filter((r) => r.role === 'JUNGLE').sort((x, y) => y.games - x.games);
+  const jgs = rows.filter((r) => r.role === 'JUNGLE' && r.games >= MIN_JUNGLE_GAMES).sort((x, y) => y.games - x.games);
   $('jg-junglers').innerHTML = jgs.length
     ? `<thead><tr><th>Jungler</th><th>Games</th><th>Top · Mid · Bot</th><th>Ganks a game</th><th>Win</th></tr></thead>
       <tbody>${jgs.map((r, i) => {
@@ -437,10 +447,10 @@ function renderJungle() {
   const laners = [...Map.groupBy(rows.filter((r) => r.role !== 'JUNGLE'), (r) => r.player)].map(([player, rs]) => {
     const t = Object.fromEntries(['games', 'wins', 'samples', 'ally_near', 'enemy_near', 'ganked', 'gank_kills', 'pressed', 'pressed_wins'].map((k) => [k, sum(rs, k)]));
     return { player, lane: rs.reduce((x, y) => (y.games > x.games ? y : x)).role, ...t };
-  }).sort((x, y) => y.games - x.games);
+  }).filter((r) => r.games >= MIN_JUNGLE_GAMES).sort((x, y) => y.games - x.games);
   $('jg-laners').innerHTML = laners.length
-    ? `<thead><tr><th>Player</th><th>Lane</th><th>Our jungler near</th><th>Their jungler near</th><th>Ganked</th><th>Gank kills</th><th>Win when out-pressured</th><th>Win otherwise</th></tr></thead>
-      <tbody>${laners.map((r, i) => `<tr class="${rise()}" style="--i:${i}"><td class="player">${who(byId(r.player))}</td><td>${roleName(r.lane)}</td>
+    ? `${head('jg-laners', LANER_COLS)}
+      <tbody>${sortRows('jg-laners', LANER_COLS, laners).map((r, i) => `<tr class="${rise()}" style="--i:${i}"><td class="player">${who(byId(r.player))}</td><td>${roleName(r.lane)}</td>
         <td>${share(r.ally_near, r.samples)}</td><td>${share(r.enemy_near, r.samples)}</td>
         <td>${small(per(r.ganked, r.games), 'a game')}</td><td>${small(per(r.gank_kills, r.games), 'a game')}</td>
         <td>${pct(r.pressed_wins, r.pressed)}<small>${r.pressed} games</small></td>
@@ -630,15 +640,16 @@ $('counter-views').addEventListener('click', (e) => {
   saveUrl();
   if (data) renderCounters();
 });
-for (const t of ['players', 'shares']) {
+for (const t of ['players', 'shares', 'jg-laners']) {
   $(t).addEventListener('click', (e) => {
     const b = e.target.closest('.sort');
     if (!b) return;
     const { col } = b.dataset;
     const s = sorts[t];
     // First tap: names A to Z, numbers highest first. Next tap flips.
-    sorts[t] = s?.col === col ? { col, dir: -s.dir } : { col, dir: col === 'Player' ? 1 : -1 };
-    renderTables();
+    sorts[t] = s?.col === col ? { col, dir: -s.dir } : { col, dir: ['Player', 'Lane'].includes(col) ? 1 : -1 };
+    if (t === 'jg-laners') renderJungle();
+    else renderTables();
     $(t).querySelector(`[data-col="${CSS.escape(col)}"]`).focus();
   });
 }
