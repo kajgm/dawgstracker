@@ -30,6 +30,13 @@ test('a game embed names the result, mode, MVP and most deaths', () => {
   assert.equal(e.timestamp, new Date(1_800_000_000_000 + 1925_000).toISOString());
 });
 
+test('a tilted player gets a line with when and how it went', () => {
+  const ex = game([row('Kaj#NA1', 'Ahri', [8, 1, 6]), row('Rex#NA1', 'Thresh', [0, 7, 2])]);
+  const [e] = gameEmbeds(ex, [{ player: 'Rex#NA1', from_min: 14, to_min: 22, kills: 0, deaths: 5, assists: 0 }]);
+  assert.deepEqual(e.fields.at(-1), { name: 'Tilted', value: 'Rex from 14:00, 0/5/0 for 8 min', inline: false });
+  assert.ok(!gameEmbeds(ex)[0].fields.some((f) => f.name === 'Tilted'));
+});
+
 test('MVP weighs the whole game, not KDA alone', () => {
   // A deathless support has the best KDA by far, but the carry leads damage, towers, objectives and CS.
   const carry = row('Carry#NA1', 'Jinx', [12, 3, 10], { damage: 45000, towerDamage: 9000, objDamage: 15000, cs: 280, vision: 15 });

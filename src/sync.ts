@@ -1,8 +1,10 @@
-import { getState, isSeen, resetIfPlayersChanged, saveGain, saveMatch, setState, stackedRanked, type Db } from './db.ts';
+import { getState, isSeen, resetIfPlayersChanged, saveGain, saveMatch, rolesIn, saveTimeline, setState, stackedRanked, tiltedIn, timelineTodo, type Db } from './db.ts';
 import { credit, LADDER_QUEUE, ladder, type LeagueEntry, type Reading } from './lp.ts';
 import { extract, type Extracted, type Match } from './extract.ts';
 import { riot, RiotError } from './riot.ts';
 import { postGames } from './discord.ts';
+import { tilt, type Timeline } from './tilt.ts';
+import { jungle } from './jungle.ts';
 
 export interface SyncConfig {
   key: string;
@@ -25,6 +27,8 @@ export const status = {
 };
 
 const DAY_S = 86_400;
+// About 4 minutes of Riot calls; a backfill of every game's timeline takes a few passes, newest first.
+const TIMELINES_PER_PASS = 200;
 
 /**
  * One pass: list every player's match IDs since the last pass, fetch the ones
@@ -34,7 +38,7 @@ export async function syncOnce(db: Db, cfg: SyncConfig) {
   status.running = true;
   status.done = status.total = 0;
   const players = cfg.players();
-  const fresh: Extracted[] = [];
+  const fresh: { id: string; ex: Extracted }[] = [];
   try {
     if (players.length < 2) throw new Error('Not syncing: add at least two players.');
     if (resetIfPlayersChanged(db, players)) console.log('player list changed: starting a full backfill');
@@ -75,13 +79,16 @@ export async function syncOnce(db: Db, cfg: SyncConfig) {
         const ex = extract(match, names);
         saveMatch(db, id, ex);
         // Only games that ended in the last day, and none on a backfill (first pass or a new player list).
-        if (ex && since && ex.start + ex.duration * 1000 > Date.now() - DAY_S * 1000) fresh.push(ex);
+        if (ex && since && ex.start + ex.duration * 1000 > Date.now() - DAY_S * 1000) fresh.push({ id, ex });
       } catch (err) {
         if (!(err instanceof RiotError && err.status === 404)) throw err;
         saveMatch(db, id, null);
       }
       status.done++;
     }
+
+    // Tilt is a bonus like LP: a failed read is logged, and the next pass carries on from where this one stopped.
+    await readTimelines(db, cfg, names).catch((err) => console.error('timeline read failed:', err instanceof Error ? err.message : err));
 
     // Rank lookups go to the players' platform (na1, euw1...), which every match ID starts with.
     const anyId = counts.keys().next().value;
@@ -102,8 +109,34 @@ export async function syncOnce(db: Db, cfg: SyncConfig) {
     console.error('sync failed:', status.lastError);
   } finally {
     // Also after a failed pass: the games it saved are seen now and won't come round again.
-    if (cfg.webhook && fresh.length) await postGames(cfg.webhook, fresh);
+    if (cfg.webhook && fresh.length) await postGames(cfg.webhook, fresh.map(({ id, ex }) => ({ ex, tilted: tiltedIn(db, id) })));
     status.running = false;
+  }
+}
+
+/** Scores tilt and jungle presence for Summoner's Rift games without them yet, from their timelines. */
+async function readTimelines(db: Db, cfg: SyncConfig, names: Map<string, string>) {
+  const puuidOf = new Map([...names].map(([puuid, player]) => [player, puuid]));
+  const ids = timelineTodo(db, TIMELINES_PER_PASS);
+  status.total += ids.length;
+  for (const id of ids) {
+    let tl: Timeline | null = null;
+    try {
+      tl = await riot<Timeline>(cfg.route, `/lol/match/v5/matches/${id}/timeline`, cfg.key);
+    } catch (err) {
+      if (!(err instanceof RiotError && err.status === 404)) throw err;
+    }
+    if (!tl) {
+      saveTimeline(db, id, null);
+    } else {
+      const ours = rolesIn(db, id).flatMap((r) => (puuidOf.has(r.player) ? [{ ...r, puuid: puuidOf.get(r.player)! }] : []));
+      const jg = jungle(tl, ours);
+      saveTimeline(db, id, (player) => ({
+        tilt: puuidOf.has(player) ? tilt(tl!, puuidOf.get(player)!) : null,
+        jungle: jg.get(player) ?? null,
+      }));
+    }
+    status.done++;
   }
 }
 

@@ -176,3 +176,5 @@ export function mvpScore(r: StatRow, team: StatRow[]) {
     return s + (total ? (w * f(r)) / total : 0);
   }, 0);
 }
+/** The team's MVP: the highest mvpScore, the first listed on a tie. */
+export const mvpOf = <T extends StatRow>(team: T[]) => team.reduce((a, b) => (mvpScore(b, team) > mvpScore(a, team) ? b : a));
