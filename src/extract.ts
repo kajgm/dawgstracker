@@ -161,3 +161,18 @@ export function extract(match: Match, players: Map<string, string>): Extracted |
     foes,
   };
 }
+
+const kda = (r: StatRow) => (r.kills + r.assists) / Math.max(r.deaths, 1);
+
+/** MVP: each stat as the player's share of the team's total, weighted. Shares keep every mode and game length on one
+scale and cap any one stat, so a deathless support's huge KDA can't win alone. A stat the team has none of (towers in Arena) counts for nobody. */
+const WEIGHTS: [(r: StatRow) => number, number][] = [
+  [kda, 0.25], [(r) => r.damage, 0.2], [(r) => r.vision, 0.15], [(r) => r.taken, 0.1],
+  [(r) => r.objDamage, 0.1], [(r) => r.towerDamage, 0.1], [(r) => r.cs, 0.1],
+];
+export function mvpScore(r: StatRow, team: StatRow[]) {
+  return WEIGHTS.reduce((s, [f, w]) => {
+    const total = team.reduce((n, x) => n + f(x), 0);
+    return s + (total ? (w * f(r)) / total : 0);
+  }, 0);
+}
