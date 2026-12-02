@@ -99,7 +99,18 @@ function sortRows(table, cols, rows) {
   });
 }
 
-const TABS = ['players', 'shares', 'pairs', 'champs', 'roles', 'counters', 'records', 'timing', 'jungle', 'flow', 'deaths', 'recent'];
+// Top tabs and their sub-tabs: [group, label, [[sub-tab, panel, view]...]]. A view picks within a panel (pairs, counters).
+const GROUPS = [
+  ['players', 'Players', [['Stats', 'players'], ['Team %', 'shares'], ['Roles', 'roles']]],
+  ['synergies', 'Synergies', [['Pairs', 'pairs', 'pairs'], ['Trios', 'pairs', 'trios'], ['Lineups', 'pairs', 'lineups'], ['Champions', 'champs']]],
+  ['counters', 'Counters', [['Team & roles', 'counters', 'team'], ['By player', 'counters', 'players']]],
+  ['game', 'In game', [['Gold & objectives', 'flow'], ['Jungle', 'jungle'], ['Deaths', 'deaths']]],
+  ['history', 'History', [['Recent games', 'recent'], ['Records', 'records'], ['Timing', 'timing']]],
+];
+// Panels, as in ?tab=: old links keep working since the panels didn't change.
+const TABS = [...new Set(GROUPS.flatMap(([, , subs]) => subs.map(([, panel]) => panel)))];
+const groupOf = (panel) => GROUPS.find(([, , subs]) => subs.some(([, p]) => p === panel));
+const lastPanel = {}; // group -> the panel last shown in it, so its top tab returns there
 const ROLES = [['TOP', 'Top'], ['JUNGLE', 'Jungle'], ['MIDDLE', 'Mid'], ['BOTTOM', 'Bot'], ['UTILITY', 'Support']];
 const roleName = (r) => ROLES.find(([k]) => k === r)?.[1] ?? r;
 
@@ -351,7 +362,6 @@ const roleOrder = (r) => (r ? ROLES.findIndex(([k]) => k === r) : 9);
 /** A listed player by Riot ID, for their icon; anyone no longer listed gets a plain name. */
 const byId = (id) => data.players.find((p) => p.player === id) ?? { player: id };
 function renderPairViews() {
-  for (const b of $('pair-views').children) b.setAttribute('aria-pressed', b.dataset.view === pairView);
   for (const el of document.querySelectorAll('[data-pairview]')) el.hidden = el.dataset.pairview !== pairView;
   const table = (rows, cell, none) => rows.length
     ? `<thead><tr><th>Players</th><th>Win</th><th>Games</th></tr></thead>
@@ -698,7 +708,6 @@ function renderCounters() {
     team: [['Whole team', 'any enemy', counters.team, true], ...ROLES.map(([k, label]) => [esc(label), 'lane opponent', counters.roles.filter((r) => r.k === k)])],
     players: players.map((p) => [who(p), '', counters.players.filter((r) => r.k === p.player)]),
   }[counterView];
-  for (const b of $('counter-views').children) b.setAttribute('aria-pressed', b.dataset.view === counterView);
   $('counters-note').textContent = COUNTER_NOTES[counterView];
   $('counters').innerHTML = cards.map(([title, side, rows, wide], i) => `<div class="card${wide ? ' card--wide' : ''} ${rise()}" style="--i:${i}">
     <h3>${title}<small>${esc(side)}</small></h3>
@@ -785,10 +794,9 @@ function renderLp() {
 }
 
 function moveInk() {
-  const b = document.querySelector(`[data-tab="${tab}"]`);
+  const b = document.querySelector(`[data-group="${groupOf(tab)[0]}"]`);
   const ink = $('ink');
   ink.style.setProperty('--x', `${b.offsetLeft}px`);
-  ink.style.setProperty('--y', `${b.offsetTop + b.offsetHeight - 2}px`); // under its row when the tabs wrap
   ink.style.setProperty('--w', b.offsetWidth);
 }
 
@@ -796,15 +804,26 @@ function showTab(next, focus) {
   // Redraws call this too: only a real tab change fades the pane in.
   const changed = next !== tab;
   tab = next;
+  const [group, label, subs] = groupOf(tab);
+  lastPanel[group] = tab;
   for (const b of document.querySelectorAll('[role="tab"]')) {
-    const on = b.dataset.tab === tab;
+    const on = b.dataset.group === group;
     b.setAttribute('aria-selected', on);
     b.tabIndex = on ? 0 : -1;
+    if (on) b.setAttribute('aria-controls', `panel-${tab}`);
+    else b.removeAttribute('aria-controls');
     if (on && focus) b.focus();
-    const pane = $(b.getAttribute('aria-controls'));
-    pane.hidden = !on;
-    pane.classList.toggle('is-entering', on && changed);
   }
+  for (const id of TABS) {
+    const pane = $(`panel-${id}`);
+    pane.hidden = id !== tab;
+    pane.classList.toggle('is-entering', id === tab && changed);
+  }
+  // A sub-tab with a view is on when its panel shows that view.
+  const view = { pairs: pairView, counters: counterView };
+  $('subtabs').setAttribute('aria-label', label);
+  $('subtabs').innerHTML = subs.map(([name, panel, v]) => `<button type="button" data-panel="${panel}"${v ? ` data-view="${v}"` : ''}
+    aria-pressed="${panel === tab && (!v || v === view[panel])}">${esc(name)}</button>`).join('');
   moveInk();
   saveUrl();
   if (tab === 'deaths' && data) loadDeaths();
@@ -820,31 +839,29 @@ $('queues').addEventListener('click', (e) => {
 });
 
 const tabs = document.querySelector('[role="tablist"]');
+// A top tab opens the sub-tab it last showed, else its first.
+const openGroup = (i, focus) => { const [g, , subs] = GROUPS[i]; showTab(lastPanel[g] ?? subs[0][1], focus); };
 tabs.addEventListener('click', (e) => {
   const b = e.target.closest('[role="tab"]');
-  if (b && b.dataset.tab !== tab) showTab(b.dataset.tab, false);
+  if (b && b.dataset.group !== groupOf(tab)[0]) openGroup(GROUPS.findIndex(([g]) => g === b.dataset.group), false);
 });
 tabs.addEventListener('keydown', (e) => {
   const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
   if (!step) return;
   e.preventDefault();
-  showTab(TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length], true);
+  openGroup((GROUPS.indexOf(groupOf(tab)) + step + GROUPS.length) % GROUPS.length, true);
+});
+$('subtabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const { panel, view } = b.dataset;
+  if (panel === 'pairs') pairView = view;
+  if (panel === 'counters') counterView = view;
+  showTab(panel, false);
+  if (data && panel === 'pairs') renderPairViews();
+  if (data && panel === 'counters') renderCounters();
 });
 $('retry').addEventListener('click', () => load(true));
-$('pair-views').addEventListener('click', (e) => {
-  const b = e.target.closest('button');
-  if (!b || b.dataset.view === pairView) return;
-  pairView = b.dataset.view;
-  saveUrl();
-  if (data) renderPairViews();
-});
-$('counter-views').addEventListener('click', (e) => {
-  const b = e.target.closest('button');
-  if (!b || b.dataset.view === counterView) return;
-  counterView = b.dataset.view;
-  saveUrl();
-  if (data) renderCounters();
-});
 $('trend-views').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b || b.dataset.view === trendView) return;

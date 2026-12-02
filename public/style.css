@@ -144,8 +144,10 @@ td.combo > span { display: inline-flex; align-items: center; vertical-align: mid
 .tabs button[aria-selected='true'] { color: var(--color-ink); }
 .tabs button:focus-visible { outline-offset: -2px; }
 /* The ink slides under the chosen tab: a 1px bar moved and stretched with transform only. */
-.tabs__ink { position: absolute; left: 0; top: 0; width: 1px; height: 2px; background: var(--color-accent); transform-origin: left; transform: translate(var(--x, 0), var(--y, 0)) scaleX(var(--w, 0)); transition: transform var(--dur-long) var(--ease-out); }
+.tabs__ink { position: absolute; left: 0; bottom: 0; width: 1px; height: 2px; background: var(--color-accent); transform-origin: left; transform: translateX(var(--x, 0)) scaleX(var(--w, 0)); transition: transform var(--dur-long) var(--ease-out); }
 .pane { padding: var(--space-md) var(--space-lg) var(--space-lg); }
+/* The open tab's sub-tabs, lined up with the pane below. */
+.subtabs { padding: var(--space-md) var(--space-lg) 0; margin: 0; }
 .pane.is-entering { animation: enter var(--dur-short) var(--ease-out) both; }
 @keyframes enter { from { opacity: 0; transform: translateY(6px); } }
 
@@ -215,9 +217,6 @@ th[aria-sort='ascending'] .sort::after { content: '↑'; }
 /* The sticky name cell stays opaque on hover, or cells scrolled under it show through. */
 .pairs tbody tr:hover td:first-child { background: var(--color-paper-2); }
 .legend { margin: var(--space-sm) 0 0; }
-/* Wide screens: the tabs wrap onto a second row rather than hiding the last ones off a scroll a mouse can't see.
-   Narrow screens keep the sideways swipe. */
-@media (min-width: 60.01rem) { .tabs { flex-wrap: wrap; } }
 /* Chart marks: --color-win/--color-loss one step darker, validated as a pair for the dark panel. Text keeps the text colours. */
 :root { --mark-win: #45a8d2; --mark-loss: #df695e; }
 .axis { stroke: var(--color-rule-2); stroke-width: 1; }
@@ -379,6 +378,10 @@ body.is-loading:not(.is-booting) main > section { opacity: 0.55; }
   .summary { grid-template-columns: minmax(0, 1fr); }
   .fig { font-size: calc(var(--text-display) * 1.8); }
   .pane { padding-inline: var(--space-sm); }
+  .subtabs { padding-inline: var(--space-sm); }
+  /* All five tabs on one row of a phone. */
+  .tabs { gap: 0; padding-inline: 0; }
+  .tabs button { padding-inline: var(--space-2xs); }
   .recent .game { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--space-xs); padding-inline: var(--space-xs); }
   .recent .meta { flex-direction: row; flex-wrap: wrap; gap: var(--space-xs); align-items: baseline; }
   .recent .meta .at { display: none; }
