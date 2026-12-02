@@ -1,6 +1,8 @@
 import { queueName } from './queues.js';
 
 const MIN_MODE_GAMES = 10;
+// Normal Draft, Ranked Solo/Duo, Ranked Flex, Clash, Ranked 5s: modes with a pick order.
+const DRAFT_QUEUES = [400, 420, 440, 700, 710];
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -214,6 +216,12 @@ function renderStats() {
   ];
   if (t.towers != null) figs.push(['Towers', t.towers, small], ['Dragons', t.dragons, small], ['Barons', t.barons, small]);
   if (t.placement != null) figs.push(['Arena place', t.placement, small]);
+  // Arena has no sides, so these only show where there are some. In draft, blue always picks first and red last.
+  const draft = DRAFT_QUEUES.includes(Number(queue));
+  for (const s of t.sides) {
+    const label = s.side === '100' ? (draft ? 'First pick (blue)' : 'Blue side win') : draft ? 'Last pick (red)' : 'Red side win';
+    figs.push([label, (100 * s.wins) / s.games, (v) => `${Math.round(v)}%`]);
+  }
   $('figs').innerHTML = figs.map(([k]) => `<div><dt>${k}</dt><dd></dd></div>`).join('');
   [...$('figs').querySelectorAll('dd')].forEach((dd, i) => count(dd, figs[i][0], figs[i][1], figs[i][2]));
 

@@ -93,6 +93,8 @@ test('stats aggregate per team game and per player, filtered by queue', () => {
   assert.equal(a.cspm, 12 * 2 * 60 / 3600);
   assert.equal(a.damage_share, 0.2); // equal stats on a five-player team
   assert.equal(a.tower_damage_avg, 1500);
+  // NA1_1 won on blue (100); NA1_2 lost on red (200).
+  assert.deepEqual(all.team.sides.map((s) => ({ ...s })), [{ side: '100', games: 1, wins: 1 }, { side: '200', games: 1, wins: 0 }]);
   const pair = (x: string, y: string) => all.pairs.find((r) => r.a === x && r.b === y);
   assert.deepEqual({ ...pair('A#NA1', 'B#NA1') }, { a: 'A#NA1', b: 'B#NA1', games: 2, wins: 1 });
   assert.deepEqual({ ...pair('A#NA1', 'E#NA1') }, { a: 'A#NA1', b: 'E#NA1', games: 1, wins: 1 });

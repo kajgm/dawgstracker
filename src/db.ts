@@ -220,6 +220,10 @@ export function stats(db: Db, queue: number | null) {
       AVG(t.kills) kills, AVG(t.deaths) deaths, AVG(t.assists) assists, AVG(t.damage) damage, AVG(t.gold) gold,
       AVG(t.towers) towers, AVG(t.dragons) dragons, AVG(t.barons) barons
     FROM teams t JOIN matches m ON m.id = t.match_id ${where}`).get(...q);
+  // Summoner's Rift and ARAM sides: teamId 100 is blue, 200 red. Arena teams are subteams, so they have none.
+  const sides = db.prepare(`SELECT t.team side, COUNT(*) games, SUM(t.win) wins FROM teams t JOIN matches m ON m.id = t.match_id
+    ${where} AND t.team IN ('100', '200') GROUP BY t.team ORDER BY t.team`).all(...q);
+  Object.assign(team!, { sides }); // with the team's other figures
   const players = db.prepare(`
     SELECT s.player, COUNT(*) games, SUM(t.win) wins, AVG(t.placement) placement,
       AVG(s.kills) kills, AVG(s.deaths) deaths, AVG(s.assists) assists,
