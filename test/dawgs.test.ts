@@ -84,6 +84,9 @@ test('stats aggregate per team game and per player, filtered by queue', () => {
   assert.equal(all.team.games, 2);
   assert.equal(all.team.wins, 1);
   assert.equal(all.team.towers, 9); // ARAM has no objectives, so only the SR game counts
+  // Each five-player team points at its roster, so the page can find each lineup's streaks.
+  assert.deepEqual(all.rosters, [['A#NA1', 'B#NA1', 'C#NA1', 'D#NA1', 'E#NA1'], ['A#NA1', 'B#NA1', 'C#NA1', 'D#NA1', 'F#NA1']]);
+  assert.deepEqual(all.games.map((g) => g[3]), [0, 1]);
   const a = all.players.find((x) => x.player === 'A#NA1')!;
   assert.equal(a.games, 2);
   assert.equal(a.kp, 0.5); // (2+3)/10 team kills per game

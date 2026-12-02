@@ -359,6 +359,7 @@ td.combo span small { color: var(--color-muted); font-size: var(--text-xs); }
 .rec__who { display: flex; align-items: center; gap: var(--space-2xs); margin-top: var(--space-xs); min-height: 28px; font-size: var(--text-sm); font-weight: 500; min-width: 0; }
 .rec__who .face { margin-right: 0; }
 .rec__who .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec__team { line-height: 1.35; }
 .rec__on { color: var(--color-muted); font-weight: 400; }
 .rec__when { margin-top: var(--space-2xs); color: var(--color-muted); font-size: var(--text-xs); }
 

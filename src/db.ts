@@ -269,8 +269,18 @@ export function stats(db: Db, queue: number | null) {
     fastest: best('-m.duration', 'teams t JOIN matches m ON m.id = t.match_id', 't.win, t.kills, t.deaths', 'AND t.win = 1'),
   };
   // Every team game, oldest first, as [start, duration, win]: the page buckets them in the viewer's time zone and finds streaks.
-  const games = db.prepare(`SELECT m.start, m.duration, t.win FROM teams t JOIN matches m ON m.id = t.match_id ${where} ORDER BY m.start`)
-    .all(...q).map((g) => [g.start, g.duration, g.win]);
+  // A 4th item indexes `rosters` when the team was five players, so the page can find each lineup's streaks.
+  const rosters: string[][] = [];
+  const rosterIdx = new Map<string, number>();
+  const games = db.prepare(`SELECT m.start, m.duration, t.win,
+      (SELECT CASE WHEN COUNT(*) = 5 THEN group_concat(s.player, char(10) ORDER BY s.player) END
+        FROM stats s WHERE s.match_id = t.match_id AND s.team = t.team) lineup
+    FROM teams t JOIN matches m ON m.id = t.match_id ${where} ORDER BY m.start`)
+    .all(...q).map((g) => {
+      const key = g.lineup as string | null;
+      if (key != null && !rosterIdx.has(key)) rosterIdx.set(key, rosters.push(key.split('\n')) - 1);
+      return [g.start, g.duration, g.win, key == null ? null : rosterIdx.get(key)];
+    });
   // Laning-phase jungle presence per player and role; the page sums it by lane, jungler and laner.
   const jungleRows = db.prepare(`
     SELECT s.player, s.role, COUNT(*) games, SUM(t.win) wins, SUM(j.samples) samples, SUM(j.ally_near) ally_near, SUM(j.enemy_near) enemy_near,
@@ -346,5 +356,5 @@ export function stats(db: Db, queue: number | null) {
   const queues = db.prepare(`
     SELECT m.queue_id queue, COUNT(*) games FROM teams t JOIN matches m ON m.id = t.match_id
     GROUP BY m.queue_id ORDER BY games DESC`).all();
-  return { jungle: jungleRows, team, players, pairs, trios, lineups, records, games, recent, queues, champions, lp, roles, counters: counter };
+  return { jungle: jungleRows, team, players, pairs, trios, lineups, records, games, rosters, recent, queues, champions, lp, roles, counters: counter };
 }
