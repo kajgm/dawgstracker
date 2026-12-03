@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gameEmbeds } from '../src/discord.ts';
-import { mvpScore, type Extracted, type StatRow } from '../src/extract.ts';
+import { mvpOf, mvpScore, roleNorms, type Extracted, type StatRow } from '../src/extract.ts';
 
 // [kills, deaths, assists], then any other stats; the rest default to an even split.
 const row = (player: string, champion: string, [kills, deaths, assists]: number[], more: Partial<StatRow> = {}): StatRow => ({
@@ -56,6 +56,22 @@ test('MVP counts tower damage once: objective damage already holds it', () => {
   const towers = row('T#NA1', 'Jinx', [3, 3, 3], { towerDamage: 4000, objDamage: 4000 });
   const dragons = row('D#NA1', 'Vi', [3, 3, 3], { towerDamage: 0, objDamage: 4000 });
   assert.ok(Math.abs(mvpScore(towers, [towers, dragons]) - mvpScore(dragons, [towers, dragons])) < 1e-9);
+});
+
+test('MVP is fair across roles: the player furthest above their usual role score wins', () => {
+  // The jungler always takes the objectives, so their raw score is higher every game.
+  const game = (jgDamage: number, midDamage: number) => [
+    row('J#NA1', 'Vi', [3, 3, 3], { role: 'JUNGLE', objDamage: 20000, towerDamage: 0, damage: jgDamage }),
+    row('M#NA1', 'Ahri', [3, 3, 3], { role: 'MIDDLE', objDamage: 2000, towerDamage: 0, damage: midDamage }),
+  ];
+  const usual = [game(20000, 20000), game(20000, 20000)];
+  const big = game(15000, 30000); // the mid's best game, the jungler's worst
+  assert.equal(mvpOf(big).player, 'J#NA1'); // raw: the jungler's objectives still win
+  assert.equal(mvpOf(big, roleNorms([...usual, big])).player, 'M#NA1');
+  assert.equal(mvpOf(usual[0], roleNorms(usual)).player, 'J#NA1'); // even game: a tie, first listed
+  // No roles (ARAM, Arena): the raw score.
+  const aram = big.map((r) => ({ ...r, role: null }));
+  assert.equal(mvpOf(aram, roleNorms([...usual, big])).player, 'J#NA1');
 });
 
 test('arena shows the placement', () => {

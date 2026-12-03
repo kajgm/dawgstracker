@@ -26,8 +26,8 @@ export interface Tilt {
   gpmAfter: number;
 }
 
-/** A score from here up counts as tilted. shortcut: picked by hand on made-up games; tune it on real ones. */
-export const TILTED = 0.6;
+/** A score from here up counts as tilted: about 1 game in 6 has a tilted player (picked on 450 real games, Dec 2026). */
+export const TILTED = 0.55;
 const FIRST = 8; // the earliest minute a stretch can start, so "doing fine" has something to stand on
 const SPAN = 6; // the shortest stretch, in minutes
 const FINE_KDA = 1.5; // (kills + assists) / deaths before the stretch

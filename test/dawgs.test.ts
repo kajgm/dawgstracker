@@ -342,3 +342,27 @@ test('a timeline read before flow existed is read again; flow and deaths come ba
   assert.deepEqual(deathMap(db, 450).bins, []);
   assert.equal(stats(db, null).form['A#NA1'].length, 1);
 });
+
+test('red-side deaths stored turned 180° are mirrored once, never twice', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'dawgs-')), 'dawgs.db');
+  let db = openDb(path);
+  // Our five on red (200), blue all strangers; one death as the old code stored it, one blue-side game left alone.
+  const m = match([...['x1', 'x2', 'x3', 'x4', 'x5'].map((x) => p(x, 100)), ...['a', 'b', 'c', 'd', 'e'].map((x) => p(x, 200))]);
+  saveMatch(db, 'NA1_1', extract(m, us));
+  saveMatch(db, 'NA1_2', extract(sr(['a', 'b', 'c', 'd', 'e']), us));
+  const death = (id: string) => saveTimeline(db, id, () => ({ tilt: null, jungle: null }), {
+    gold: [0], firsts: { blood: null, tower: null, dragon: null, grubs: null, herald: null, baron: null },
+    deaths: [{ player: 'A#NA1', at: 60, x: 1000, y: 3000 }],
+  });
+  death('NA1_1');
+  death('NA1_2');
+  db.prepare("DELETE FROM settings WHERE key = 'deaths_mirrored'").run(); // as before the fix
+  db.close();
+  const xy = () => db.prepare('SELECT match_id, x, y FROM deaths ORDER BY match_id').all().map((r) => ({ ...r }));
+  db = openDb(path);
+  assert.deepEqual(xy(), [{ match_id: 'NA1_1', x: 3000, y: 1000 }, { match_id: 'NA1_2', x: 1000, y: 3000 }]);
+  db.close();
+  db = openDb(path); // a restart doesn't swap again
+  assert.deepEqual(xy(), [{ match_id: 'NA1_1', x: 3000, y: 1000 }, { match_id: 'NA1_2', x: 1000, y: 3000 }]);
+  db.close();
+});

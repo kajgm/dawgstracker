@@ -29,8 +29,11 @@ test('gold lead, first objectives and deaths, from our side (red here)', () => {
   assert.equal(f.gold[0], 0);
   assert.equal(f.gold[10], 5 * 10 * (500 - 400)); // red earns 100 a minute more per player
   assert.deepEqual(f.firsts, { blood: 0, tower: 1, dragon: 0, grubs: 1, herald: null, baron: null });
-  // Red side is turned so our base is bottom left.
-  assert.deepEqual(f.deaths, [{ player: 'R1#NA1', at: 180, x: MAP - 1000, y: MAP - 2000 }]);
+  // Red side is mirrored across the river: our base bottom left, top lane still top lane.
+  assert.deepEqual(f.deaths, [{ player: 'R1#NA1', at: 180, x: MAP - 2000, y: MAP - 1000 }]);
+  // A death in red's top-lane corner stays in the top-lane corner, not bot lane.
+  const top = flowOf(game(500, [{ type: 'CHAMPION_KILL', timestamp: 60_000, killerId: 2, victimId: 7, position: { x: 1000, y: 13000 } }]), red)!;
+  assert.deepEqual([top.deaths[0].x < MAP / 2, top.deaths[0].y > MAP / 2], [true, true]);
   assert.equal(flowOf(game(400, []), new Map([['nobody', 'X#NA1']])), null);
 });
 

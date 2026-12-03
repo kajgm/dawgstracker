@@ -35,7 +35,9 @@ export function flowOf(tl: Timeline, ours: Map<string, string>): Flow | null {
       take('blood', !isOurs(e.victimId)); // the side that didn't lose the champion got first blood
       const player = playerOf.get(e.victimId);
       if (player && e.position) {
-        const { x, y } = blue ? e.position : { x: MAP - e.position.x, y: MAP - e.position.y };
+        // Red side is mirrored across the river, which puts their base bottom left and keeps top lane top and Baron at Baron
+        // (turning the map instead would swap top lane with bot lane and Baron with Dragon).
+        const { x, y } = blue ? e.position : { x: MAP - e.position.y, y: MAP - e.position.x };
         deaths.push({ player, at: Math.round(e.timestamp / 1000), x: Math.round(x), y: Math.round(y) });
       }
     } else if (e.type === 'BUILDING_KILL' && e.buildingType === 'TOWER_BUILDING' && e.teamId) {

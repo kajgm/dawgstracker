@@ -1,4 +1,4 @@
-import { getState, isSeen, resetIfPlayersChanged, saveGain, saveMatch, rolesIn, saveTimeline, setState, stackedRanked, tiltedIn, timelineTodo, type Db } from './db.ts';
+import { getState, isSeen, mvpNorms, resetIfPlayersChanged, saveGain, saveMatch, rolesIn, saveTimeline, setState, stackedRanked, tiltedIn, timelineTodo, type Db } from './db.ts';
 import { credit, LADDER_QUEUE, ladder, type LeagueEntry, type Reading } from './lp.ts';
 import { extract, type Extracted, type Match } from './extract.ts';
 import { riot, RiotError } from './riot.ts';
@@ -110,7 +110,7 @@ export async function syncOnce(db: Db, cfg: SyncConfig) {
     console.error('sync failed:', status.lastError);
   } finally {
     // Also after a failed pass: the games it saved are seen now and won't come round again.
-    if (cfg.webhook && fresh.length) await postGames(cfg.webhook, fresh.map(({ id, ex }) => ({ ex, tilted: tiltedIn(db, id) })));
+    if (cfg.webhook && fresh.length) await postGames(cfg.webhook, fresh.map(({ id, ex }) => ({ ex, tilted: tiltedIn(db, id) })), mvpNorms(db));
     status.running = false;
   }
 }

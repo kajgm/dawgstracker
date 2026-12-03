@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { ARENA_MAP, mvpOf, type Extracted, type StatRow } from './extract.ts';
+import { ARENA_MAP, mvpOf, roleNorms, type Extracted, type StatRow } from './extract.ts';
 import { TILTED, type Tilt } from './tilt.ts';
 import type { Jungle } from './jungle.ts';
 import { MAP, summarize, type Flow } from './flow.ts';
@@ -109,6 +109,15 @@ export function openDb(path: string): Db {
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   }
   db.exec(SCHEMA);
+  // Once: red-side deaths stored before this fix were turned 180° (MAP - x, MAP - y), which swaps top lane with bot lane; the
+  // mirror they should have had is (MAP - y, MAP - x), which is the stored x and y swapped. The flag is in settings, which
+  // nothing wipes, so deaths read after the fix are never swapped back.
+  if (!db.prepare("SELECT 1 FROM settings WHERE key = 'deaths_mirrored'").get()) {
+    db.exec(`BEGIN IMMEDIATE;
+      UPDATE deaths SET x = y, y = x WHERE match_id IN (SELECT match_id FROM teams WHERE team = '200');
+      INSERT INTO settings (key, value) VALUES ('deaths_mirrored', '1');
+      COMMIT;`);
+  }
   return db;
 }
 
@@ -250,7 +259,13 @@ export function deathMap(db: Db, queue: number | null) {
 }
 
 // What mvpOf reads, from stats s.
-const MVP_COLS = 's.player, s.champion, s.kills, s.deaths, s.assists, s.damage, s.vision, s.taken, s.obj_damage objDamage, s.tower_damage towerDamage, s.cs';
+const MVP_COLS = 's.player, s.champion, s.role, s.kills, s.deaths, s.assists, s.damage, s.vision, s.taken, s.obj_damage objDamage, s.tower_damage towerDamage, s.cs';
+
+/** Each role's average MVP score over every stored game, so the MVP is the player furthest above their role's usual. */
+export function mvpNorms(db: Db) {
+  const rows = db.prepare(`SELECT s.match_id || '|' || s.team k, ${MVP_COLS} FROM stats s WHERE s.role IS NOT NULL`).all() as unknown as (StatRow & { k: string })[];
+  return roleNorms([...Map.groupBy(rows, (r) => r.k).values()]);
+}
 
 /** Everything the page shows, for one queue or all of them (queue = null). */
 export function stats(db: Db, queue: number | null) {
@@ -353,11 +368,12 @@ export function stats(db: Db, queue: number | null) {
     ${where} GROUP BY s.player, s.champion ORDER BY games DESC, wins DESC`).all(...q) as { player: string }[];
   for (const p of players) p.champions = champs.filter((c) => c.player === p.player).slice(0, 3);
   // MVPs over every game here, picked the same way as on Recent games and in Discord.
+  const norms = mvpNorms(db);
   const teamRows = db.prepare(`SELECT s.match_id || '|' || s.team k, ${MVP_COLS} FROM stats s JOIN matches m ON m.id = s.match_id ${where}`)
     .all(...q) as unknown as (StatRow & { k: string })[];
   const mvps = new Map<string, number>();
   for (const team of Map.groupBy(teamRows, (r) => r.k).values()) {
-    const { player } = mvpOf(team);
+    const { player } = mvpOf(team, norms);
     mvps.set(player, (mvps.get(player) ?? 0) + 1);
   }
   for (const p of players) p.mvps = mvps.get(p.player as string) ?? 0;
@@ -367,7 +383,7 @@ export function stats(db: Db, queue: number | null) {
     ORDER BY CASE s.role WHEN 'TOP' THEN 1 WHEN 'JUNGLE' THEN 2 WHEN 'MIDDLE' THEN 3 WHEN 'BOTTOM' THEN 4 WHEN 'UTILITY' THEN 5 END, s.player`);
   type RosterRow = StatRow & Record<'score' | 'from_min' | 'to_min' | 'tk' | 'td' | 'ta' | 'gpm_before' | 'gpm_after', number | null>;
   const withMvp = (rows: RosterRow[]) => {
-    const mvp = mvpOf(rows);
+    const mvp = mvpOf(rows, norms);
     return rows.map((r) => ({
       player: r.player, champion: r.champion, kills: r.kills, deaths: r.deaths, assists: r.assists, mvp: r === mvp,
       tilt: r.score != null && r.score >= TILTED
