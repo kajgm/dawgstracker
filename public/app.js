@@ -1,5 +1,5 @@
 import { queueName } from './queues.js';
-import { rolling, sessionStats, zone, ZONES } from './calc.js';
+import { rank, rolling, sessionStats, zone, ZONES } from './calc.js';
 
 const MIN_MODE_GAMES = 10;
 // Normal Draft, Ranked Solo/Duo, Ranked Flex, Clash, Ranked 5s: modes with a pick order.
@@ -64,7 +64,7 @@ const PLAYER_COLS = [
 const tipRows = (r) => `<span class="tip__rows">${r.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('')}</span>`;
 const INFO = {
   mvp: `<b>MVP</b>: each game, the player with the biggest weighted share of our team’s totals.
-    ${tipRows([['KDA', '25%'], ['Damage to champions', '20%'], ['Vision score', '15%'], ['Damage taken', '10%'], ['Objective damage', '10%'], ['Tower damage', '10%'], ['CS', '10%']])}
+    ${tipRows([['KDA', '25%'], ['Damage to champions', '20%'], ['Vision score', '15%'], ['Damage taken', '10%'], ['Objective damage, not towers', '10%'], ['Tower damage', '10%'], ['CS', '10%']])}
     A share is their stat ÷ the team’s total, so one stat can’t win it alone.`,
   tilt: `<b>Tilted</b>: Summoner’s Rift games where, after a fine start (KDA 1.5+), a stretch of 6+ minutes from minute 8 on, with 3+ deaths, scores 60% or more:
     ${tipRows([['Share of team deaths, up', '40%'], ['Kills + assists a minute, down', '30%'], ['Gold a minute, down', '30%']])}
@@ -122,14 +122,16 @@ function heat(wins, games, title) {
     title="${esc(title)}: ${wins} won, ${games - wins} lost"><b>${pct(wins, games)}</b><small>${games} games</small></td>`;
 }
 const params = new URLSearchParams(location.search);
-let queue = params.get('queue') ?? '';
+// '' is All modes (?queue=all). No mode in the link: null until the first load picks the most-played one, since All modes
+// mixes 2- and 3-player Arena teams with 5-player games in every average.
+let queue = params.get('queue') === 'all' ? '' : params.get('queue');
 let tab = TABS.includes(params.get('tab')) ? params.get('tab') : 'players';
 let data = null;
 let lastStats = '';
 
 function saveUrl() {
   const p = new URLSearchParams();
-  if (queue) p.set('queue', queue);
+  if (queue != null) p.set('queue', queue || 'all');
   if (tab !== 'players') p.set('tab', tab);
   if (tab === 'counters' && counterView !== 'team') p.set('view', counterView);
   if (tab === 'pairs' && pairView !== 'pairs') p.set('view', pairView);
@@ -166,6 +168,11 @@ async function load(user = false) {
     if (!r.ok) throw new Error(String(r.status));
     const body = await r.json();
     if (q !== queue) return; // the mode changed while this was in flight; the newer load draws
+    if (q == null && body.queues.length) {
+      queue = String(body.queues[0].queue);
+      saveUrl();
+      return load(user);
+    }
     data = body;
     $('error').hidden = true;
     renderSync();
@@ -223,7 +230,7 @@ function renderStats() {
   // Modes with under 10 games get no button (their games still count in All modes); a selected one stays, e.g. from a shared link.
   const shownQueues = queues.filter((q) => q.games >= MIN_MODE_GAMES || String(q.queue) === queue);
   $('queues').innerHTML = [{ queue: '', games: total }, ...shownQueues]
-    .map((q) => `<button type="button" data-q="${q.queue}" aria-pressed="${String(q.queue) === queue}">${q.queue === '' ? 'All modes' : esc(queueName(q.queue))}<span>${q.games}</span></button>`)
+    .map((q) => `<button type="button" data-q="${q.queue}" aria-pressed="${String(q.queue) === (queue ?? '')}">${q.queue === '' ? 'All modes' : esc(queueName(q.queue))}<span>${q.games}</span></button>`)
     .join('');
 
   // Headline
@@ -233,10 +240,9 @@ function renderStats() {
     : '<span>No team games yet</span>';
 
   renderForm();
-  const run = recent.findIndex((g) => g.win !== recent[0]?.win);
-  const n = run === -1 ? recent.length : run;
-  $('streak').className = `streak ${recent[0]?.win ? 'is-win' : 'is-loss'}`;
-  $('streak').textContent = !recent.length ? '' : n < 2 ? (recent[0].win ? 'Won the last game' : 'Lost the last game') : `${recent[0].win ? 'Won' : 'Lost'} the last ${n}`;
+  const now = streaks(data.games).now;
+  $('streak').className = `streak ${now?.win ? 'is-win' : 'is-loss'}`;
+  $('streak').textContent = !now ? '' : now.n < 2 ? (now.win ? 'Won the last game' : 'Lost the last game') : `${now.win ? 'Won' : 'Lost'} the last ${now.n}`;
 
   const figs = [
     ['Team KDA', t.games ? (t.kills + t.assists) / Math.max(t.deaths, 1) : null, (v) => fix(v, 2)],
@@ -263,7 +269,7 @@ function renderStats() {
 
   // Together
   const pair = new Map(pairs.flatMap((r) => [[`${r.a}|${r.b}`, r], [`${r.b}|${r.a}`, r]]));
-  const best = pairs.filter((r) => r.games >= 3).sort((x, y) => y.wins / y.games - x.wins / x.games || y.games - x.games)[0];
+  const best = pairs.filter((r) => r.games >= 3).sort((x, y) => rank(y) - rank(x) || y.games - x.games)[0];
   $('best').textContent = best
     ? `Best pair: ${name(best.a)} and ${name(best.b)}, ${pct(best.wins, best.games)} in ${best.games} games.`
     : 'A pair needs 3 games together to rank.';
@@ -502,7 +508,7 @@ function renderTiming() {
 
 /** Win-rate bars, [{ label, games, wins }], marking the best and worst row that has 3 games or more. */
 function bars(rows) {
-  const ranked = rows.filter((r) => r.games >= 3).sort((a, b) => b.wins / b.games - a.wins / a.games);
+  const ranked = rows.filter((r) => r.games >= 3).sort((a, b) => rank(b) - rank(a));
   const mark = (r) => (ranked.length < 2 ? '' : r === ranked[0] ? 'is-best' : r === ranked.at(-1) ? 'is-worst' : '');
   return rows.map((r) => `<li class="${mark(r)}"
     title="${esc(r.label)}: ${r.wins} won, ${r.games - r.wins} lost"><b>${esc(r.label)}</b><em>${pct(r.wins, r.games)}</em>
@@ -698,8 +704,8 @@ function renderDeaths() {
 /** Counters: two views (team and roles together, or by player), picked in the row of buttons above the cards. */
 let counterView = params.get('view') === 'players' ? 'players' : 'team';
 const COUNTER_NOTES = {
-  team: 'Enemy champions we beat less than half the time, worst first. The team card needs 3 games against a champion; each role card counts only the lane opponent and needs 2.',
-  players: 'The lane opponents each player beats least, worst first. Needs 2 games against a champion.',
+  team: 'Enemy champions we beat less than half the time, worst first, with more games weighing more. The team card needs 3 games against a champion; each role card counts only the lane opponent and needs 2. Arena is left out: a lobby holds teams we never fought.',
+  players: 'The lane opponents each player beats least, worst first, with more games weighing more. Needs 2 games against a champion.',
 };
 function renderCounters() {
   const { counters, players } = data;
@@ -753,7 +759,7 @@ function renderLp() {
   const pts = data.lp.map((p) => ({ at: p.at, gain: p.gain, total: (run += p.gain) }));
   count($('lp-total'), 'lp', run, (v) => signed(Math.round(v)));
   $('lp-note').textContent = pts.length
-    ? 'Each step is a sync that saw LP change after your 5-stack Flex or Ranked 5s games.'
+    ? 'Each step is a sync that saw LP change after your 5-stack Flex or Ranked 5s games: the average change of the players it counted.'
     : 'Nothing yet. Riot keeps no LP history, so counting started with this version: each ranked game you play as a full stack adds a step.';
   const W = plot.clientWidth, H = 180, L = 40, R = 12, T = 10, B = 24;
   if (!W) return;
@@ -768,7 +774,7 @@ function renderLp() {
   for (let v = y0; v <= y1; v += step) ticks.push(v);
   const days = [21, 14, 7, 0].map((d) => now - d * 86_400_000);
   const path = `M${x(t0)},${y(0)}${pts.map((p) => `H${x(p.at)}V${y(p.total)}`).join('')}H${x(now)}`;
-  plot.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Cumulative LP from 5-stack ranked games over the last ${LP_DAYS} days: ${signed(run)} LP over ${pts.length} changes.">
+  plot.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Cumulative LP a player from 5-stack ranked games over the last ${LP_DAYS} days: ${signed(run)} LP over ${pts.length} changes.">
     ${ticks.map((v) => `<line class="${v === 0 ? 'zero' : 'grid'}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="tick" x="${L - 8}" y="${y(v)}" dy="0.32em" text-anchor="end">${signed(v)}</text>`).join('')}
     ${days.map((d, i) => `<text class="tick" x="${x(d)}" y="${H - 6}" text-anchor="${i === 3 ? 'end' : 'middle'}">${i === 3 ? 'Today' : day(d)}</text>`).join('')}
     <path class="line" d="${path}"/>

@@ -7,9 +7,9 @@ A game counts only when every player on our team is in the player list. Solo que
 | Mode | Team |
 |---|---|
 | Summoner's Rift (flex, normals, Swiftplay, Clash, ...), ARAM, rotating modes | the 5-player side |
-| Arena | each 3-player team (a finish in the top half of the teams counts as a win; average placement shown) |
+| Arena | each 2- or 3-player team (a finish in the top half of the teams counts as a win; average placement shown) |
 
-Customs (queue 0) and remakes are skipped.
+Customs (queue 0) and remakes are skipped. The page opens on the most-played mode, since All modes mixes Arena teams with 5-player ones in every average.
 
 ## How it works
 
@@ -19,7 +19,7 @@ Customs (queue 0) and remakes are skipped.
 - Tilt, jungle presence, gold leads, first objectives and deaths read each Summoner's Rift game's timeline: one more call a game, up to 200 a pass, newest first, so a backfill takes a few passes. A game counts as read once it has a `flow` row, so games read before that table existed are read once more.
 - Changing the player list wipes the data and backfills again, because the list decides which games count.
 - The match data is only a copy of Riot data: when the schema changes (`SCHEMA_VERSION` in `src/db.ts`) it is dropped and re-synced, never migrated. The LP history and rank readings are kept, since Riot cannot give them back.
-- LP: Riot keeps no per-game LP, so each pass also reads every player's ranks (Flex and Ranked 5s) and credits a ladder's change only when the games played on it since the last reading were all our 5-stack games in that queue. This history starts when tracking began and is lost when the player list changes.
+- LP: Riot keeps no per-game LP, so each pass also reads every player's ranks (Flex and Ranked 5s) and credits a ladder's change only when the games played on it since the last reading were all our 5-stack games in that queue. The chart shows each sync's average change over the players it credited. This history starts when tracking began and is lost when the player list changes.
 - Stats are stored under the Riot ID as written in the list. If someone changes their Riot ID, update the list (this triggers a full re-sync).
 
 ## Configuration
@@ -31,7 +31,7 @@ Customs (queue 0) and remakes are skipped.
 | `ADMIN_TOKEN` | (none) | Key for the admin page at `/admin`. Unset: the admin page is off. |
 | `RIOT_ROUTE` | `americas` | Match-v5 region for the players' server: `americas`, `europe`, `asia`, `sea` |
 | `SYNC_MINUTES` | `15` | Time between syncs |
-| `DISCORD_WEBHOOK` | (none) | Discord webhook URL. Each new team game is posted there: result, mode, roster, MVP (weighted share of the team's KDA, damage, vision, damage taken, objective and turret damage, CS), most deaths, and anyone tilted (Summoner's Rift). Nothing is posted on a backfill or for games that ended over a day ago. |
+| `DISCORD_WEBHOOK` | (none) | Discord webhook URL. Each new team game is posted there: result, mode, roster, MVP (weighted share of the team's KDA, damage, vision, damage taken, turret damage and other objective damage, CS), most deaths, and anyone tilted (Summoner's Rift). Nothing is posted on a backfill or for games that ended over a day ago. |
 | `DATA_DIR` | `./data` | SQLite location |
 | `PORT` | `3000` | |
 
@@ -49,7 +49,7 @@ npm test
 
 ## Endpoints
 
-- `GET /api/stats?queue=<queueId>`: team averages, per-player stats (with MVP and tilted counts), laning-phase jungle presence per player and role and share of team totals (damage, damage taken, gold, CS, kills, objective and tower damage, wards, vision), win rate of every pair of players, win rate per player and role, worst enemy champions (team, per lane role, per player), recent games and per-queue counts, each player's last 119 games for the Form charts, and gold leads and first objectives; omit `queue` for all modes.
+- `GET /api/stats?queue=<queueId>`: team averages, per-player stats (with MVP and tilted counts), laning-phase jungle presence per player and role and share of team totals (damage, damage taken, gold, CS, kills, objective and tower damage, wards, vision), win rate of every pair of players, win rate per player and role, worst enemy champions outside Arena (team, per lane role, per player), recent games and per-queue counts, each player's last 119 games for the Form charts, and gold leads and first objectives; omit `queue` for all modes.
 - `GET /api/deaths?queue=<queueId>`: our players' deaths binned on a 40 x 40 Summoner's Rift map by game phase, for the Deaths tab (fetched only when it opens).
 - `GET /api/admin/players`, `PUT /api/admin/players` (`{"players": ["Name#TAG", ...]}`), `POST /api/admin/sync`: need `Authorization: Bearer $ADMIN_TOKEN`.
 - `GET /healthz`, `GET /version.json`.

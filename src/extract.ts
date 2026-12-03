@@ -85,7 +85,7 @@ export interface Extracted {
   foes: { team: string; champion: string; role: string | null }[];
 }
 
-const ARENA_MAP = 30;
+export const ARENA_MAP = 30;
 const sum = (ps: Participant[], f: (p: Participant) => number) => ps.reduce((n, p) => n + f(p), 0);
 
 /**
@@ -165,10 +165,11 @@ export function extract(match: Match, players: Map<string, string>): Extracted |
 const kda = (r: StatRow) => (r.kills + r.assists) / Math.max(r.deaths, 1);
 
 /** MVP: each stat as the player's share of the team's total, weighted. Shares keep every mode and game length on one
-scale and cap any one stat, so a deathless support's huge KDA can't win alone. A stat the team has none of (towers in Arena) counts for nobody. */
+scale and cap any one stat, so a deathless support's huge KDA can't win alone. A stat the team has none of (towers in Arena) counts for nobody.
+Riot's objective damage already holds tower damage, so towers are taken out of it to count once. */
 const WEIGHTS: [(r: StatRow) => number, number][] = [
   [kda, 0.25], [(r) => r.damage, 0.2], [(r) => r.vision, 0.15], [(r) => r.taken, 0.1],
-  [(r) => r.objDamage, 0.1], [(r) => r.towerDamage, 0.1], [(r) => r.cs, 0.1],
+  [(r) => Math.max(0, r.objDamage - r.towerDamage), 0.1], [(r) => r.towerDamage, 0.1], [(r) => r.cs, 0.1],
 ];
 export function mvpScore(r: StatRow, team: StatRow[]) {
   return WEIGHTS.reduce((s, [f, w]) => {

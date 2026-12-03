@@ -68,7 +68,7 @@ export function tilt(tl: Timeline, puuid: string): Tilt | null {
     const [k0, d0, a0] = [k[from], d[from], a[from]];
     if ((k0 + a0) / Math.max(d0, 1) < FINE_KDA) continue;
     const share0 = Math.max(d0 / Math.max(td[from], 1), 0.2);
-    const gpm0 = gold[from] / from;
+    const gpm0 = (gold[from] - gold[1]) / (from - 1); // from minute 1, so the starting gold is not counted as pace
     for (let to = from + SPAN; to <= end; to++) {
       const [k1, d1, a1] = [k[to] - k0, d[to] - d0, a[to] - a0];
       if (d1 < MIN_DEATHS) continue;

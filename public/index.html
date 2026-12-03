@@ -50,7 +50,7 @@
 
       <section class="lp" aria-labelledby="lp-title">
         <div class="lp__head">
-          <h2 id="lp-title" class="label">LP from 5-stack ranked games, last 30 days</h2>
+          <h2 id="lp-title" class="label">LP a player from 5-stack ranked games, last 30 days</h2>
           <p class="lp__total"><span id="lp-total">–</span><span class="unit">LP</span></p>
         </div>
         <div id="lp-plot" class="lp__plot"></div>
@@ -90,16 +90,16 @@
             <p class="note legend"><span class="sw sw--up"></span>Won more than half together <span class="sw sw--down"></span>Lost more than half. Paler means fewer games.</p>
           </div>
           <div data-pairview="trios" hidden>
-            <p class="note">Three players on the same team, best first. A trio needs 3 games together to rank.</p>
+            <p class="note">Three players on the same team, best first, with more games weighing more (15–5 ranks above 3–0). A trio needs 3 games together to rank.</p>
             <div class="scroll"><table id="trios-p"></table></div>
           </div>
           <div data-pairview="lineups" hidden>
-            <p class="note">The exact team, and on Summoner’s Rift who played which role. A lineup needs 3 games to rank.</p>
+            <p class="note">The exact team, and on Summoner’s Rift who played which role. Best first, with more games weighing more. A lineup needs 3 games to rank.</p>
             <div class="scroll"><table id="lineups"></table></div>
           </div>
         </div>
         <div role="tabpanel" id="panel-champs" aria-labelledby="tab-synergies" class="pane" hidden>
-          <p class="note">Champions on the same team, whoever played them. A combo needs 3 games together to rank.</p>
+          <p class="note">Champions on the same team, whoever played them. Best first, with more games weighing more. A combo needs 3 games together to rank.</p>
           <div class="combos">
             <div><h3 class="label">Best duos</h3><div class="scroll"><table id="duos"></table></div></div>
             <div><h3 class="label">Best trios</h3><div class="scroll"><table id="trios"></table></div></div>
