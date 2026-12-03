@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mvpOf, type Extracted, type StatRow } from './extract.ts';
+import { ARENA_MAP, mvpOf, type Extracted, type StatRow } from './extract.ts';
 import { TILTED, type Tilt } from './tilt.ts';
 import type { Jungle } from './jungle.ts';
 import { MAP, summarize, type Flow } from './flow.ts';
@@ -91,6 +91,8 @@ const LP_KEPT_FROM = 3;
 
 /** Columns each player has a share of their team's total in. */
 const SHARES = ['kills', 'damage', 'taken', 'gold', 'cs', 'obj_damage', 'tower_damage', 'wards_placed', 'wards_killed', 'control_wards', 'vision'];
+/** Best-first order for win rates: 5 wins and 5 losses added, so 3-0 doesn't outrank 15-5 (same rule as rank() in public/calc.js). */
+const rank = (wins = 'wins', games = 'games') => `(${wins} + 5.0) / (${games} + 10)`;
 
 export type Db = DatabaseSync;
 
@@ -292,14 +294,14 @@ export function stats(db: Db, queue: number | null) {
     JOIN stats c ON c.match_id = a.match_id AND c.team = a.team AND c.player > b.player
     JOIN teams t ON t.match_id = a.match_id AND t.team = a.team JOIN matches m ON m.id = a.match_id
     ${where} GROUP BY a.player, b.player, c.player HAVING games >= 3
-    ORDER BY wins * 1.0 / games DESC, games DESC LIMIT 15`).all(...q);
+    ORDER BY ${rank()} DESC, games DESC LIMIT 15`).all(...q);
   // The exact team and who played which role; roles are empty outside Summoner's Rift, so there it is the roster alone.
   const lineups = (db.prepare(`
     SELECT l.lineup, COUNT(*) games, SUM(t.win) wins FROM (
       SELECT match_id, team, group_concat(player || '|' || COALESCE(role, ''), char(10) ORDER BY player) lineup FROM stats GROUP BY match_id, team
     ) l JOIN teams t ON t.match_id = l.match_id AND t.team = l.team JOIN matches m ON m.id = l.match_id
     ${where} GROUP BY l.lineup HAVING games >= 3
-    ORDER BY wins * 1.0 / games DESC, games DESC LIMIT 15`).all(...q) as { lineup: string }[])
+    ORDER BY ${rank()} DESC, games DESC LIMIT 15`).all(...q) as { lineup: string }[])
     .map(({ lineup, ...r }) => ({ ...r, players: lineup.split('\n').map((x) => ({ player: x.split('|')[0], role: x.split('|')[1] || null })) }));
   // Single-game bests: the top row for each expression, newest first on a tie.
   const best = (expr: string, from = 'stats s JOIN matches m ON m.id = s.match_id', cols = 's.player, s.champion', extra = '') => db.prepare(`
@@ -385,7 +387,7 @@ export function stats(db: Db, queue: number | null) {
       FROM stats a${al.slice(1).map((x, i) => ` JOIN stats ${x} ON ${x}.match_id = a.match_id AND ${x}.team = a.team AND ${x}.champion > ${al[i]}.champion`).join('')}
       JOIN teams t ON t.match_id = a.match_id AND t.team = a.team JOIN matches m ON m.id = a.match_id
       ${where} GROUP BY ${al.map((x) => `${x}.champion`).join(', ')} HAVING games >= 3
-      ORDER BY wins * 1.0 / games DESC, games DESC LIMIT 5`).all(...q).map((r) => {
+      ORDER BY ${rank()} DESC, games DESC LIMIT 5`).all(...q).map((r) => {
         const row = r as Record<string, unknown>;
         return { champions: Object.values(row).slice(0, n), games: row.games, wins: row.wins };
       });
@@ -396,18 +398,21 @@ export function stats(db: Db, queue: number | null) {
     FROM stats s JOIN matches m ON m.id = s.match_id JOIN teams t ON t.match_id = s.match_id AND t.team = s.team
     ${where} AND s.role IS NOT NULL GROUP BY s.player, s.role`).all(...q);
   // Counters: enemy champions we lost to more than we beat, worst first. `by` groups them (one key for the whole team),
-  // `lane` keeps only the champion in the same role as the listed player.
+  // `lane` keeps only the champion in the same role as the listed player. Arena is left out: its foes are the whole lobby,
+  // most of whom we never fought.
   const counters = (by: string, lane: boolean, min: number, top: number) => db.prepare(`
     SELECT k, champion, games, wins FROM (
       SELECT ${by} k, f.champion, COUNT(*) games, SUM(t.win) wins,
-        ROW_NUMBER() OVER (PARTITION BY ${by} ORDER BY SUM(t.win) * 1.0 / COUNT(*), COUNT(*) DESC, f.champion) n
+        ROW_NUMBER() OVER (PARTITION BY ${by} ORDER BY ${rank('SUM(t.win)', 'COUNT(*)')}, COUNT(*) DESC, f.champion) n
       FROM ${lane ? 'stats s JOIN foes f ON f.match_id = s.match_id AND f.team = s.team AND f.role = s.role' : 'foes f'}
       JOIN teams t ON t.match_id = f.match_id AND t.team = f.team JOIN matches m ON m.id = f.match_id
-      ${where} GROUP BY ${by}, f.champion HAVING games >= ${min} AND wins * 2 < games
+      ${where} AND m.map_id != ${ARENA_MAP} GROUP BY ${by}, f.champion HAVING games >= ${min} AND wins * 2 < games
     ) WHERE n <= ${top} ORDER BY k, n`).all(...q);
   const counter = { team: counters("''", false, 3, 8), roles: counters('s.role', true, 2, 5), players: counters('s.player', true, 2, 3) };
-  // Every mode's ranked LP, so not filtered by queue: one point per sync pass that credited any.
-  const lp = db.prepare('SELECT at, SUM(gain) gain FROM lp WHERE at >= ? GROUP BY at ORDER BY at').all(Date.now() - 30 * 86_400_000);
+  // Every mode's ranked LP, so not filtered by queue: one point per sync pass that credited any, the average change of the
+  // players it credited. A sum would swing with how many were credited, not with how the games went.
+  const lp = db.prepare('SELECT at, ROUND(SUM(gain) * 1.0 / COUNT(DISTINCT player)) gain FROM lp WHERE at >= ? GROUP BY at ORDER BY at')
+    .all(Date.now() - 30 * 86_400_000);
   const queues = db.prepare(`
     SELECT m.queue_id queue, COUNT(*) games FROM teams t JOIN matches m ON m.id = t.match_id
     GROUP BY m.queue_id ORDER BY games DESC`).all();

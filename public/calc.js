@@ -14,6 +14,9 @@ export function sessions(games) {
   return out;
 }
 
+/** Best-first order for win rates ({ wins, games }): 5 wins and 5 losses added, so 3-0 doesn't outrank 15-5. */
+export const rank = (r) => (r.wins + 5) / (r.games + 10);
+
 /** The Timing tab's session tallies: each bucket is { n games, w wins }. */
 export function sessionStats(games) {
   const ss = sessions(games);
@@ -22,18 +25,26 @@ export function sessionStats(games) {
   const byIndex = Array.from({ length: 6 }, tally); // 1st to 5th game of a session, then 6th or later
   const after = { win: tally(), loss: tally(), wins2: tally(), losses2: tally() };
   const byLength = [tally(), tally(), tally(), tally()]; // sessions of 1, 2-3, 4-5, 6+ games: their games' win rate
+  // A game's result, or null when our teams in it split (two of them in one Arena lobby).
+  const result = (game) => (game.every((g) => g[2] === game[0][2]) ? game[0][2] : null);
   let winning = 0, losing = 0;
   for (const s of ss) {
     const w = s.reduce((n, g) => n + g[2], 0);
     if (w * 2 > s.length) winning++;
     else if (w * 2 < s.length) losing++;
-    const len = s.length === 1 ? 0 : s.length <= 3 ? 1 : s.length <= 5 ? 2 : 3;
-    s.forEach((g, i) => {
-      add(byIndex[Math.min(i, 5)], g);
-      add(byLength[len], g);
-      if (i === 0) return;
-      add(s[i - 1][2] ? after.win : after.loss, g);
-      if (i >= 2 && s[i - 1][2] === s[i - 2][2]) add(s[i - 1][2] ? after.wins2 : after.losses2, g);
+    // Our teams that started together were in one Arena lobby: one game of the session, not two in a row.
+    const played = [];
+    for (const g of s) (played.at(-1)?.[0][0] === g[0] ? played.at(-1).push(g) : played.push([g]));
+    const len = played.length === 1 ? 0 : played.length <= 3 ? 1 : played.length <= 5 ? 2 : 3;
+    played.forEach((game, i) => {
+      const last = i > 0 ? result(played[i - 1]) : null, before = i > 1 ? result(played[i - 2]) : null;
+      for (const g of game) {
+        add(byIndex[Math.min(i, 5)], g);
+        add(byLength[len], g);
+        if (last == null) continue;
+        add(last ? after.win : after.loss, g);
+        if (last === before) add(last ? after.wins2 : after.losses2, g);
+      }
     });
   }
   return { sessions: ss.length, games: games.length, winning, losing, even: ss.length - winning - losing, byIndex, after, byLength };

@@ -30,6 +30,14 @@ test('a steady game, deaths shared with the team, is not tilted', () => {
   assert.ok(!t || t.score < TILTED, `score ${t?.score}`);
 });
 
+test('starting gold is not counted as pace', () => {
+  // A steady 400 gold a minute on top of 500 to start, three deaths from minute 10: gold a minute never drops.
+  const tl = game([2, 4, 6], [10, 11, 12], () => 400);
+  for (const f of tl.info.frames) f.participantFrames[1].totalGold += 500;
+  const t = tilt(tl, 'me')!;
+  assert.deepEqual([t.gpmBefore, t.gpmAfter], [400, 400]);
+});
+
 test('bad from the start is a bad game, not tilt', () => {
   assert.equal(tilt(game([], [2, 4, 6, 9, 12, 15, 18], () => 250), 'me'), null);
   assert.equal(tilt(game([2], [5], () => 400), 'nobody'), null);

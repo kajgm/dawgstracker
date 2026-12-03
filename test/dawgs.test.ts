@@ -195,7 +195,7 @@ test('player trios, lineups with roles, single-game records and the game list', 
   assert.deepEqual(s.games.map((g) => g[2]), [1, 1, 0, 0, 1]);
 });
 
-test('LP: 5-stack ranked games are counted by when they ended, gains summed per pass', () => {
+test('LP: 5-stack ranked games are counted by when they ended, gains averaged per player per pass', () => {
   const db = openDb(':memory:');
   resetIfPlayersChanged(db, ['A#NA1']);
   const flex = sr(['a', 'b', 'c', 'd', 'e']); // queue 440, starts 1_700_000_000_000, 30 minutes long
@@ -210,7 +210,7 @@ test('LP: 5-stack ranked games are counted by when they ended, gains summed per 
   saveGain(db, 'B#NA1', 'RANKED_FLEX_SR', now - 1000, 18);
   saveGain(db, 'A#NA1', 'RANKED_FLEX_SR', now, -15);
   saveGain(db, 'A#NA1', 'RANKED_FLEX_SR', now - 31 * 86_400_000, 99); // older than 30 days
-  assert.deepEqual(stats(db, null).lp.map((r) => ({ ...r })), [{ at: now - 1000, gain: 38 }, { at: now, gain: -15 }]);
+  assert.deepEqual(stats(db, null).lp.map((r) => ({ ...r })), [{ at: now - 1000, gain: 19 }, { at: now, gain: -15 }]);
   resetIfPlayersChanged(db, ['B#NA1']);
   assert.equal(stats(db, null).lp.length, 0);
 });
@@ -251,6 +251,34 @@ test('roles and counters: win rate per role, worst enemy champions overall, per 
   // ARAM has no roles.
   saveMatch(db, 'NA1_9', extract(match([...['a', 'b', 'c', 'd', 'e'].map((x) => p(x, 100, { teamPosition: '' })), ...['x1', 'x2'].map((x) => p(x, 200))], 450, 12), us));
   assert.equal(stats(db, 450).roles.length, 0);
+});
+
+test('counters weigh games played, and Arena lobbies are not counters', () => {
+  const db = openDb(':memory:');
+  resetIfPlayersChanged(db, ['A#NA1']);
+  // One named enemy a game; the other four are new each game, so they never reach 3 games.
+  const game = (n: number, win: boolean, foe: string) => {
+    const m = sr(['a', 'b', 'c', 'd', 'e']);
+    m.metadata.matchId = `NA1_${n}`;
+    m.info.participants.forEach((x, i) => {
+      x.win = x.teamId === 100 ? win : !win;
+      if (x.teamId === 200) x.championName = i === 5 ? foe : `F${n}_${i}`;
+    });
+    saveMatch(db, `NA1_${n}`, extract(m, us));
+  };
+  // Darius: 0 wins in 3. Garen: 2 wins in 10, the surer counter, so it ranks worst.
+  for (let n = 1; n <= 3; n++) game(n, false, 'Darius');
+  for (let n = 4; n <= 13; n++) game(n, n <= 5, 'Garen');
+  // Three Arena losses with Zed somewhere in the lobby.
+  const duo = (ids: string[], sub: number, placement: number) => ids.map((x) => p(x, 0, { playerSubteamId: sub, placement }));
+  for (let n = 20; n < 23; n++) {
+    const m = match([...duo(['a', 'b'], 1, 8), ...duo(['x1', 'x2'], 2, 1), ...duo(['x3', 'x4'], 3, 2), ...duo(['x5', 'x6'], 4, 3)], 1700, 30);
+    m.info.participants.forEach((x) => { if (x.puuid !== 'a' && x.puuid !== 'b') x.championName = x.puuid === 'x5' ? 'Zed' : `A${n}${x.puuid}`; });
+    saveMatch(db, `NA1_${n}`, extract(m, us));
+  }
+  assert.equal(stats(db, 1700).team.games, 3);
+  assert.deepEqual(stats(db, null).counters.team.map((r) => r.champion), ['Garen', 'Darius']);
+  assert.equal(stats(db, 1700).counters.team.length, 0);
 });
 
 test('a schema bump from version 3 keeps the LP history and re-syncs the matches', () => {

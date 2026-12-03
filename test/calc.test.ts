@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 // @ts-expect-error: plain JS module shared with the page
-import { rolling, sessions, sessionStats, zone, SESSION_GAP } from '../public/calc.js';
+import { rank, rolling, sessions, sessionStats, zone, SESSION_GAP } from '../public/calc.js';
 
 const MIN = 60_000;
 // [start, duration s, win]: two games 10 min apart, then one after a long break, then three back to back.
@@ -19,6 +19,20 @@ test('session tallies: game of the session, after a win or loss, and session len
   assert.deepEqual(s.byIndex.slice(0, 3), [{ n: 3, w: 2 }, { n: 2, w: 1 }, { n: 1, w: 0 }]);
   assert.deepEqual(s.after, { win: { n: 2, w: 1 }, loss: { n: 1, w: 0 }, wins2: { n: 1, w: 0 }, losses2: { n: 0, w: 0 } });
   assert.deepEqual(s.byLength.map((b: { n: number }) => b.n), [1, 5, 0, 0]); // games in sessions of 1, 2-3, 4-5, 6+
+});
+
+test('two of our teams in one Arena lobby are one game of the session, not two in a row', () => {
+  // A lobby where one team won and one lost, then a win, then a lobby both teams lost, then a game.
+  const s = sessionStats([at(0, 1), at(0, 0), at(20, 1), at(40, 0), at(40, 0), at(60, 1)]);
+  assert.deepEqual(s.byIndex.slice(0, 4), [{ n: 2, w: 1 }, { n: 1, w: 1 }, { n: 2, w: 0 }, { n: 1, w: 1 }]);
+  // The split lobby has no result to follow; the win and the lost lobby do.
+  assert.deepEqual(s.after, { win: { n: 2, w: 0 }, loss: { n: 1, w: 1 }, wins2: { n: 0, w: 0 }, losses2: { n: 0, w: 0 } });
+  assert.deepEqual(s.byLength.map((b: { n: number }) => b.n), [0, 0, 6, 0]); // 4 games, not 6
+});
+
+test('ranking weighs games played', () => {
+  assert.ok(rank({ wins: 15, games: 20 }) > rank({ wins: 3, games: 3 }));
+  assert.ok(rank({ wins: 2, games: 10 }) < rank({ wins: 0, games: 3 }));
 });
 
 test('rolling win rate and KDA', () => {

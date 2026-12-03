@@ -51,6 +51,13 @@ test('MVP weighs the whole game, not KDA alone', () => {
   assert.ok(mvpScore(tank, even) > mvpScore(even[0], even));
 });
 
+test('MVP counts tower damage once: objective damage already holds it', () => {
+  // Equal in all else: one hit 4,000 into towers, the other 4,000 into dragons. Riot puts both in objective damage.
+  const towers = row('T#NA1', 'Jinx', [3, 3, 3], { towerDamage: 4000, objDamage: 4000 });
+  const dragons = row('D#NA1', 'Vi', [3, 3, 3], { towerDamage: 0, objDamage: 4000 });
+  assert.ok(Math.abs(mvpScore(towers, [towers, dragons]) - mvpScore(dragons, [towers, dragons])) < 1e-9);
+});
+
 test('arena shows the placement', () => {
   const ex = game([{ ...row('A#NA1', 'Ahri', [0, 0, 0]), team: 's1' }], {
     queueId: 1700, mapId: 30, start: 0, duration: 900,
