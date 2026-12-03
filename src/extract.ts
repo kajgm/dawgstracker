@@ -177,5 +177,23 @@ export function mvpScore(r: StatRow, team: StatRow[]) {
     return s + (total ? (w * f(r)) / total : 0);
   }, 0);
 }
-/** The team's MVP: the highest mvpScore, the first listed on a tie. */
-export const mvpOf = <T extends StatRow>(team: T[]) => team.reduce((a, b) => (mvpScore(b, team) > mvpScore(a, team) ? b : a));
+/** Each role's average mvpScore over the given teams. A role's usual shares (a jungler's objectives, an ADC's damage)
+ * would otherwise make whoever plays it MVP; outside Summoner's Rift there are no roles. */
+export function roleNorms(teams: StatRow[][]): Map<string, number> {
+  const sums = new Map<string, { s: number; n: number }>();
+  for (const team of teams) {
+    for (const r of team) {
+      if (!r.role) continue;
+      const t = sums.get(r.role) ?? { s: 0, n: 0 };
+      t.s += mvpScore(r, team);
+      t.n++;
+      sums.set(r.role, t);
+    }
+  }
+  return new Map([...sums].map(([role, t]) => [role, t.s / t.n]));
+}
+/** The team's MVP: the highest mvpScore against their role's average (raw without one), the first listed on a tie. */
+export const mvpOf = <T extends StatRow>(team: T[], norms?: Map<string, number>) => {
+  const fair = (r: T) => mvpScore(r, team) / ((r.role && norms?.get(r.role)) || 1);
+  return team.reduce((a, b) => (fair(b) > fair(a) ? b : a));
+};

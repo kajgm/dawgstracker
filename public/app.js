@@ -63,10 +63,10 @@ const PLAYER_COLS = [
 // How a column is worked out, shown from an (i) beside its header: [intro, [part, weight]..., outro].
 const tipRows = (r) => `<span class="tip__rows">${r.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('')}</span>`;
 const INFO = {
-  mvp: `<b>MVP</b>: each game, the player with the biggest weighted share of our team’s totals.
+  mvp: `<b>MVP</b>: each game, the player furthest above what their role usually scores, from a weighted share of our team’s totals.
     ${tipRows([['KDA', '25%'], ['Damage to champions', '20%'], ['Vision score', '15%'], ['Damage taken', '10%'], ['Objective damage, not towers', '10%'], ['Tower damage', '10%'], ['CS', '10%']])}
-    A share is their stat ÷ the team’s total, so one stat can’t win it alone.`,
-  tilt: `<b>Tilted</b>: Summoner’s Rift games where, after a fine start (KDA 1.5+), a stretch of 6+ minutes from minute 8 on, with 3+ deaths, scores 60% or more:
+    A share is their stat ÷ the team’s total, so one stat can’t win it alone. Comparing with the role’s usual score keeps junglers and ADCs from winning it just for their role.`,
+  tilt: `<b>Tilted</b>: Summoner’s Rift games where, after a fine start (KDA 1.5+), a stretch of 6+ minutes from minute 8 on, with 3+ deaths, scores 55% or more:
     ${tipRows([['Share of team deaths, up', '40%'], ['Kills + assists a minute, down', '30%'], ['Gold a minute, down', '30%']])}
     Each drop is against their own pace before the stretch.`,
 };
