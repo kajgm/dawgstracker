@@ -13,7 +13,7 @@ Customs (queue 0) and remakes are skipped. The page opens on the most-played mod
 
 ## How it works
 
-- No dependencies. Node 26 runs `src/*.ts` directly; `node:sqlite` stores the data in `$DATA_DIR/dawgs.db`; `public/` is a static page.
+- No dependencies. Node 26 runs `src/*.ts` directly; `node:sqlite` stores the data in `$DATA_DIR/dawgs.db`, with a daily `VACUUM INTO` copy in `$DATA_DIR/backups/` (14 kept) for off-site backup; `public/` is a static page.
 - Every `SYNC_MINUTES` the server looks up each player's PUUID, lists their match IDs since the last pass (the first pass goes back as far as Riot keeps history), and fetches only the matches at least two listed players share. Each fetched match is recorded in `seen`, so no match is downloaded twice.
 - Calls are spaced 1.25 s apart to stay under a personal key's 100 requests / 2 minutes. The first backfill can take a while (about 50 matches a minute); the page shows progress.
 - Tilt, jungle presence, gold leads, first objectives and deaths read each Summoner's Rift game's timeline: one more call a game, up to 200 a pass, newest first, so a backfill takes a few passes. A game counts as read once it has a `flow` row, so games read before that table existed are read once more.
