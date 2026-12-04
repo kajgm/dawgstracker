@@ -1,3 +1,5 @@
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ARENA_MAP, mvpOf, roleNorms, type Extracted, type StatRow } from './extract.ts';
 import { TILTED, type Tilt } from './tilt.ts';
@@ -119,6 +121,25 @@ export function openDb(path: string): Db {
       COMMIT;`);
   }
   return db;
+}
+
+/**
+ * Writes today's consistent copy to <dir>/dawgs-YYYY-MM-DD.db if it is missing
+ * and keeps the newest `keep`. VACUUM INTO is safe while the sync is writing.
+ */
+export function backup(db: Db, dir: string, keep = 14, today = new Date()): string | undefined {
+  mkdirSync(dir, { recursive: true });
+  const name = `dawgs-${today.toISOString().slice(0, 10)}.db`;
+  const files = readdirSync(dir).filter((f) => /^dawgs-\d{4}-\d{2}-\d{2}\.db$/.test(f));
+  let made: string | undefined;
+  if (!files.includes(name)) {
+    const target = join(dir, name);
+    db.prepare('VACUUM INTO ?').run(target);
+    files.push(name);
+    made = target;
+  }
+  files.sort().slice(0, Math.max(0, files.length - keep)).forEach((f) => rmSync(join(dir, f)));
+  return made;
 }
 
 export function getState(db: Db, key: string): string | undefined {

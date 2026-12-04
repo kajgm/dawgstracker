@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createApp } from './app.ts';
-import { getPlayers, openDb } from './db.ts';
+import { backup, getPlayers, openDb } from './db.ts';
 import { startSync, status } from './sync.ts';
 
 const port = Number(process.env.PORT ?? 3000);
@@ -13,6 +13,18 @@ const seedPlayers = (process.env.PLAYERS ?? '').split(',').map((p) => p.trim()).
 
 mkdirSync(dataDir, { recursive: true });
 const db = openDb(join(dataDir, 'dawgs.db'));
+
+// Nightly copy: checked hourly, written once per day, 14 kept on the same volume.
+const runBackup = () => {
+  try {
+    const made = backup(db, join(dataDir, 'backups'));
+    if (made) console.log(`backup written: ${made}`);
+  } catch (err) {
+    console.error('backup failed', err);
+  }
+};
+runBackup();
+const backupTimer = setInterval(runBackup, 60 * 60 * 1000);
 
 let sync: ReturnType<typeof startSync> | undefined;
 if (!key) {
@@ -36,6 +48,7 @@ server.listen(port, () => console.log(`dawgstracker ${version} on :${port}, ${ge
 
 const stop = () => {
   clearInterval(sync?.timer);
+  clearInterval(backupTimer);
   server.close(() => {
     db.close();
     process.exit(0);
