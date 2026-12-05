@@ -736,13 +736,15 @@ function renderForm(animate = motion) {
   const x = (i) => P + (i / Math.max(pts.length - 1, 1)) * (W - 2 * P);
   const y = (v) => H / 2 - (v / top) * (H / 2 - P);
   const wins = games.filter((g) => g.win).length;
+  // Dots shrink when games crowd a narrow screen, so the line still shows between them.
+  const r = Math.min(5, Math.max(2.5, (x(1) - x(0)) / 4));
   plot.innerHTML = games.length
     ? `<svg class="${animate ? 'draw' : ''}" width="${W}" height="${H}" role="img" aria-label="Last ${games.length} games: ${wins} won, ${games.length - wins} lost, ending ${signed(run)}.">
       <line class="zero" x1="${P}" x2="${W - P}" y1="${y(0)}" y2="${y(0)}"/>
       <polyline class="line" points="${pts.map((v, i) => `${x(i)},${y(v)}`).join(' ')}"/>
       ${games.map((g, i) => {
         const res = g.placement != null ? `#${g.placement}` : g.win ? 'Victory' : 'Defeat';
-        return `<circle class="${g.win ? 'win' : 'loss'}" cx="${x(i + 1)}" cy="${y(pts[i + 1])}" r="5"><title>${esc(`${res}, ${queueName(g.queue)}, ${day(g.start)}, ${g.kills}/${g.deaths}/${g.assists}`)}</title></circle>`;
+        return `<circle class="${g.win ? 'win' : 'loss'}" cx="${x(i + 1)}" cy="${y(pts[i + 1])}" r="${r}"><title>${esc(`${res}, ${queueName(g.queue)}, ${day(g.start)}, ${g.kills}/${g.deaths}/${g.assists}`)}</title></circle>`;
       }).join('')}
     </svg>`
     : '<p class="empty">No team games here yet.</p>';
@@ -763,8 +765,8 @@ function renderLp() {
     : 'Nothing yet. Riot keeps no LP history, so counting started with this version: each ranked game you play as a full stack adds a step.';
   const W = plot.clientWidth, H = 180, L = 40, R = 12, T = 10, B = 24;
   if (!W) return;
-  const t0 = now - LP_DAYS * 86_400_000;
-  const x = (t) => L + ((t - t0) / (now - t0)) * (W - L - R);
+  // One even step per change: on a time axis each game day was a cliff after weeks of flat line.
+  const x = (i) => L + ((i + 1) / (pts.length + 1)) * (W - L - R);
   // Nice round gridlines: steps of 10, 25, 50, 100... sized to the range, always including 0.
   const lo = Math.min(0, ...pts.map((p) => p.total)), hi = Math.max(0, ...pts.map((p) => p.total));
   const step = [10, 25, 50, 100, 250, 500, 1000].find((s) => (hi - lo) / s <= 4) ?? 2500;
@@ -772,13 +774,15 @@ function renderLp() {
   const y = (v) => T + ((y1 - v) / (y1 - y0)) * (H - T - B);
   const ticks = [];
   for (let v = y0; v <= y1; v += step) ticks.push(v);
-  const days = [21, 14, 7, 0].map((d) => now - d * 86_400_000);
-  const path = `M${x(t0)},${y(0)}${pts.map((p) => `H${x(p.at)}V${y(p.total)}`).join('')}H${x(now)}`;
+  // A day label under the first change of each day, skipping any that would crowd the one before.
+  const days = [];
+  pts.forEach((p, i) => { if (day(p.at) !== day(pts[i - 1]?.at ?? 0) && (!days.length || x(i) - x(days.at(-1)) > 48)) days.push(i); });
+  const path = `M${L},${y(0)}${pts.map((p, i) => `H${x(i)}V${y(p.total)}`).join('')}H${W - R}`;
   plot.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Cumulative LP a player from 5-stack ranked games over the last ${LP_DAYS} days: ${signed(run)} LP over ${pts.length} changes.">
     ${ticks.map((v) => `<line class="${v === 0 ? 'zero' : 'grid'}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="tick" x="${L - 8}" y="${y(v)}" dy="0.32em" text-anchor="end">${signed(v)}</text>`).join('')}
-    ${days.map((d, i) => `<text class="tick" x="${x(d)}" y="${H - 6}" text-anchor="${i === 3 ? 'end' : 'middle'}">${i === 3 ? 'Today' : day(d)}</text>`).join('')}
+    ${days.map((i) => `<text class="tick" x="${x(i)}" y="${H - 6}" text-anchor="middle">${day(pts[i].at) === day(now) ? 'Today' : day(pts[i].at)}</text>`).join('')}
     <path class="line" d="${path}"/>
-    ${pts.map((p) => `<circle class="dot" cx="${x(p.at)}" cy="${y(p.total)}" r="3"/>`).join('')}
+    ${pts.map((p, i) => `<circle class="dot" cx="${x(i)}" cy="${y(p.total)}" r="3"/>`).join('')}
     <line class="cross" y1="${T}" y2="${H - B}" hidden/><circle class="focus" r="5" hidden/>
   </svg><div class="lp__tip" hidden></div>`;
   if (!pts.length) return;
@@ -787,8 +791,8 @@ function renderLp() {
   // Hover anywhere on the plot: snap to the nearest step.
   svg.onpointermove = (e) => {
     const px = e.clientX - svg.getBoundingClientRect().left;
-    const p = pts.reduce((a, b) => (Math.abs(x(b.at) - px) < Math.abs(x(a.at) - px) ? b : a));
-    const cx = x(p.at), cy = y(p.total);
+    const i = Math.min(pts.length - 1, Math.max(0, Math.round(((px - L) / (W - L - R)) * (pts.length + 1)) - 1));
+    const p = pts[i], cx = x(i), cy = y(p.total);
     cross.setAttribute('x1', cx); cross.setAttribute('x2', cx);
     focus.setAttribute('cx', cx); focus.setAttribute('cy', cy);
     tip.innerHTML = `<b>${signed(p.total)} LP</b> total<br>${signed(p.gain)} LP · ${when(p.at)}`;

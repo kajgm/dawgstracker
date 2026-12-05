@@ -207,9 +207,12 @@ th[aria-sort='ascending'] .sort::after { content: '↑'; }
 
 .pairs th, .pairs td { text-align: center; }
 .pairs th:first-child, .pairs td:first-child { text-align: left; }
-/* Collapsed borders don't travel with a sticky cell, so the name column paints over the 2px gap the cells scroll through. */
-.pairs th:first-child, .pairs td:first-child { box-shadow: 0 0 0 3px var(--color-paper-2); }
-.pairs td { min-width: 76px; border: 2px solid var(--color-paper-2); border-radius: var(--radius-control); transition: background-color var(--dur-long) var(--ease-out); }
+/* Separate borders: Safari paints the cells that scroll under a sticky cell on top of it in a collapsed table.
+   The square name column paints over the 2px gaps, so no cell shows round its corners. */
+.pairs { border-collapse: separate; border-spacing: 2px; }
+.pairs th, .pairs td { border: 0; }
+.pairs th:first-child, .pairs td:first-child { box-shadow: 0 0 0 3px var(--color-paper-2); border-radius: 0; }
+.pairs td { min-width: 76px; border-radius: var(--radius-control); transition: background-color var(--dur-long) var(--ease-out); }
 .pairs td b { display: block; font-weight: 500; }
 .pairs td small { color: var(--color-muted); font-size: var(--text-xs); }
 .pairs td.self { color: var(--color-muted); }
