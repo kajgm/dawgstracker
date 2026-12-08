@@ -16,7 +16,7 @@ async function serve(opts: Partial<AppOptions>) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   // fetch keeps connections alive; drop them so close() returns.
-  return { db, call, close: () => new Promise((r) => { app.close(r); app.closeAllConnections(); }) };
+  return { db, port, call, close: () => new Promise((r) => { app.close(r); app.closeAllConnections(); }) };
 }
 
 test('parsePlayers accepts Riot IDs and refuses the rest', () => {
@@ -74,5 +74,20 @@ test('public pages and stats still serve, writes outside admin are refused', asy
   assert.equal((await s.call('GET', '/api/deaths?queue=x')).status, 400);
   assert.equal((await s.call('POST', '/api/stats')).status, 405);
   assert.equal((await s.call('GET', '/..%2fsrc%2fapp.ts')).status, 404);
+  await s.close();
+});
+
+test('a malformed request target gets 400 and the server stays up', async () => {
+  const s = await serve({});
+  const { connect } = await import('node:net');
+  for (const target of ['//x:y/', '//']) {
+    const reply = await new Promise<string>((done) => {
+      let out = '';
+      const sock = connect(s.port, '127.0.0.1', () => sock.end(`GET ${target} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n`));
+      sock.on('data', (d) => (out += d)).on('close', () => done(out));
+    });
+    assert.match(reply, /^HTTP\/1\.1 400/);
+  }
+  assert.equal((await s.call('GET', '/healthz')).status, 200);
   await s.close();
 });

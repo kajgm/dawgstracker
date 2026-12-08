@@ -69,13 +69,19 @@ export function createApp(opts: AppOptions): Server {
   const players = () => getPlayers(db, opts.seedPlayers);
 
   return createServer(async (req, res) => {
-    const url = new URL(req.url ?? '/', 'http://localhost');
     const send = (code: number, type: string, body: string | Buffer) => {
       res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
       res.end(body);
     };
     const json = (body: unknown, code = 200) => send(code, 'application/json', JSON.stringify(body));
     const error = (code: number, message: string) => json({ error: message }, code);
+    // A target like //x:y/ doesn't parse; thrown here it would reject the listener and end the process.
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', 'http://localhost');
+    } catch {
+      return send(400, 'text/plain', 'Bad request');
+    }
     const route = `${req.method} ${url.pathname}`;
     try {
       if (url.pathname.startsWith('/api/admin/')) {
